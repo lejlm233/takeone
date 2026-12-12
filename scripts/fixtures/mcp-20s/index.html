@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>城市入夜</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #05070d;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script type="module" src="./preview.js"></script>
+    <script type="module">
+      // render(t) 是纯的：没有状态、没有计时器、没有 Math.random。
+      // 任何一帧都可以单独渲，顺序无所谓 —— 这是能并行出片的前提。
+      import { DUR, CUES, b } from './timeline.js'
+      import {
+        clamp,
+        seg,
+        win,
+        tween,
+        ease,
+        glide,
+        spring,
+        pulse,
+        shake,
+        stageSize,
+        setupCanvas,
+        camera3d,
+        mix,
+        rgba,
+        hash,
+        loadFonts
+      } from './motion.js'
+
+      const { W, H } = stageSize()
+      const ctx = setupCanvas(document.getElementById('c'), W, H)
+      const U = Math.min(W, H) / 1080
+      const C = {
+        night: '#05070D',
+        deep: '#0C1424',
+        far: '#18233C',
+        paper: '#F4EFE8',
+        warm: '#FF7A45',
+        cool: '#48D6DB'
+      }
+      const FONT = (s) =>
+        `800 ${s}px "Archivo Black", "Arial Black", "Microsoft YaHei", "PingFang SC", sans-serif`
+      const MONO = (s) => `500 ${s}px "JetBrains Mono", ui-monospace, "Microsoft YaHei", monospace`
+
+      const HIT = CUES.find((c) => c.sfx === 'impact').t
+
+      // ── 城市布局：hash 定楼高与偏移，每帧都是同一座城 ──
+      const STEP = 240
+      const blocks = []
+      for (let gx = -6; gx <= 6; gx++) {
+        for (let gz = -6; gz <= 6; gz++) {
+          if (gx === 0 || gz === 0) continue // 十字街道留空，车流从这里穿
+          const r = (n) => hash(n, 11)
+          const tall = r(gx * 53 + gz * 19)
+          blocks.push({
+            x: gx * STEP + (r(gx * 7 + gz * 91) - 0.5) * 40,
+            z: gz * STEP + (r(gz * 5 + gx * 77) - 0.5) * 40,
+            w: 100 + r(gx * 31 + gz * 7) * 40,
+            d: 100 + r(gx * 17 + gz * 43) * 40,
+            h: 150 + tall ** 1.6 * 820,
+            dist: Math.hypot(gx, gz)
+          })
+        }
+      }
+      const FAR = Math.max(...blocks.map((o) => o.dist))
+
+      /** 楼的面色：越高越偏青（玻璃幕墙），越低越偏暖（老楼窗光） */
+      function blockColor(h) {
+        const k = clamp(h / 1000)
+        return {
+          top: mix('#0D1826', C.cool, 0.06 + k * 0.14),
+          pz: mix('#070B12', '#2A1A16', 0.2 + k * 0.2),
+          nz: mix('#04070C', '#101820', 0.2 + k * 0.2),
+          px: mix('#080D14', '#33201A', 0.25 + k * 0.3),
+          nx: mix('#03060A', '#0C141C', 0.2 + k * 0.2)
+        }
+      }
+
+      /** 按距离从远到近画楼：每栋三个立面 + 顶面，立面带窗。
+       *  城市感全靠这层窗 —— 只有纯色块的楼看起来像积木，不像城市。
+       *  楼的生长起点比剪辑点早 0.9s：切进 3D 的第一帧城里已经有楼，否则整屏只有夜色会被判成黑帧。 */
+      function drawCity(t, cam) {
+        const C0 = cam.pos
+        const grow0 = b(6.2)
+        // 地面：y = 0 的整片地，街道才有"面"，楼才站得住
+        const GROUND = 2400
+        const gq = [
+          [-GROUND, 0, -GROUND],
+          [GROUND, 0, -GROUND],
+          [GROUND, 0, GROUND],
+          [-GROUND, 0, GROUND]
+        ].map(cam.project)
+        if (gq.every((pt) => pt[2] > 1)) {
+          ctx.fillStyle = '#0A1018'
+          ctx.beginPath()
+          gq.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)))
+          ctx.closePath()
+          ctx.fill()
+        }
+        // 十字街道的街灯光：城市夜景最有辨识度的一笔，也是车流的"路"
+        for (const st of [
+          [-1300, 0, -66, 1300, 0, 66],
+          [-66, 0, -1300, 66, 0, 1300]
+        ]) {
+          const q = [
+            [st[0], 1, st[2]],
+            [st[3], 1, st[2]],
+            [st[3], 1, st[5]],
+            [st[0], 1, st[5]]
+          ].map(cam.project)
+          if (!q.every((pt) => pt[2] > 1)) continue
+          const mx = (q[0][0] + q[1][0]) / 2,
+            my = (q[0][1] + q[1][1]) / 2
+          const g = ctx.createLinearGradient(q[0][0], q[0][1], q[1][0], q[1][1])
+          g.addColorStop(0, 'rgba(255,138,86,0)')
+          g.addColorStop(0.5, 'rgba(255,138,86,0.16)')
+          g.addColorStop(1, 'rgba(255,138,86,0)')
+          ctx.fillStyle = g
+          ctx.beginPath()
+          q.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)))
+          ctx.closePath()
+          ctx.fill()
+          void mx
+          void my
+        }
+
+        const list = []
+        for (const o of blocks) {
+          const start = grow0 + (o.dist / FAR) * 1.05 + hash(o.x * 13 + o.z * 7, 3) * 0.3
+          const k = clamp(spring(t - start, { freq: 2.4, damp: 0.85 }))
+          if (k <= 0.003) continue
+          list.push({ ...o, hh: o.h * k, col: blockColor(o.h) })
+        }
+        list.sort(
+          (a, b) =>
+            (b.x - C0[0]) ** 2 + (b.z - C0[2]) ** 2 - ((a.x - C0[0]) ** 2 + (a.z - C0[2]) ** 2)
+        )
+
+        for (const o of list) {
+          const x0 = o.x - o.w / 2,
+            x1 = o.x + o.w / 2,
+            z0 = o.z - o.d / 2,
+            z1 = o.z + o.d / 2,
+            y1 = o.hh
+          const seed = Math.round(o.x * 7 + o.z * 13)
+          if (C0[2] > z1)
+            face(
+              cam,
+              [
+                [x0, 0, z1],
+                [x1, 0, z1],
+                [x1, y1, z1],
+                [x0, y1, z1]
+              ],
+              o.col.pz,
+              seed,
+              o.w,
+              o.hh
+            )
+          if (C0[2] < z0)
+            face(
+              cam,
+              [
+                [x0, 0, z0],
+                [x1, 0, z0],
+                [x1, y1, z0],
+                [x0, y1, z0]
+              ],
+              o.col.nz,
+              seed + 3,
+              o.w,
+              o.hh
+            )
+          if (C0[0] > x1)
+            face(
+              cam,
+              [
+                [x1, 0, z0],
+                [x1, 0, z1],
+                [x1, y1, z1],
+                [x1, y1, z0]
+              ],
+              o.col.px,
+              seed + 7,
+              o.d,
+              o.hh
+            )
+          if (C0[0] < x0)
+            face(
+              cam,
+              [
+                [x0, 0, z0],
+                [x0, 0, z1],
+                [x0, y1, z1],
+                [x0, y1, z0]
+              ],
+              o.col.nx,
+              seed + 11,
+              o.d,
+              o.hh
+            )
+          if (C0[1] > y1) {
+            const q = [
+              [x0, y1, z0],
+              [x1, y1, z0],
+              [x1, y1, z1],
+              [x0, y1, z1]
+            ].map(cam.project)
+            if (q.every((pt) => pt[2] > 1)) {
+              ctx.fillStyle = o.col.top
+              ctx.beginPath()
+              q.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)))
+              ctx.closePath()
+              ctx.fill()
+              ctx.strokeStyle = o.col.top
+              ctx.lineWidth = 1
+              ctx.stroke()
+            }
+          }
+        }
+      }
+
+      /** 一个立面：铺底色，再在它的仿射坐标系里摆窗（透视误差在单面尺度上看不出来） */
+      function face(cam, pts, fill, seed, worldW, worldH) {
+        const q = pts.map(cam.project)
+        if (q.some((pt) => pt[2] <= 1)) return
+        ctx.fillStyle = fill
+        ctx.beginPath()
+        q.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)))
+        ctx.closePath()
+        ctx.fill()
+        ctx.strokeStyle = fill
+        ctx.lineWidth = 1
+        ctx.stroke()
+
+        const cols = clamp(Math.round(worldW / 46), 1, 12)
+        const rows = clamp(Math.round(worldH / 54), 1, 26)
+        if (hash(seed, 53) > 0.87) return // 有一成多的楼整栋没开灯（必须在 save 之前 —— 提前 return 会把 transform 漏在栈上）
+        const p00 = q[0],
+          p10 = q[1],
+          p01 = q[3]
+        ctx.save()
+        ctx.transform(
+          (p10[0] - p00[0]) / cols,
+          (p10[1] - p00[1]) / cols,
+          (p01[0] - p00[0]) / rows,
+          (p01[1] - p00[1]) / rows,
+          p00[0],
+          p00[1]
+        )
+        const bright = 0.45 + hash(seed, 41) * 0.85 // 有的楼灯多，有的稀
+        for (let ci = 0; ci < cols; ci++) {
+          for (let ri = 0; ri < rows; ri++) {
+            const w = hash(seed * 131 + ci * 97 + ri * 31, 23)
+            if (w > 0.3 * bright) continue
+            ctx.fillStyle = w > 0.15 ? 'rgba(255,170,118,0.88)' : 'rgba(118,214,222,0.82)'
+            ctx.fillRect(ci + 0.22, ri + 0.26, 0.56, 0.44)
+          }
+        }
+        ctx.restore()
+      }
+
+      // ── 第一场：2D 天际线，窗户一个一个亮起来 ──
+      function skyline(t) {
+        const baseY = H * 0.66
+        const n = 20
+        const step = (W * 1.4) / n
+
+        // 城市光污染：地平线上方的暖光
+        const glow = ctx.createRadialGradient(W / 2, baseY, 0, W / 2, baseY, H * 0.8)
+        glow.addColorStop(0, 'rgba(255,122,69,0.30)')
+        glow.addColorStop(1, 'rgba(255,122,69,0)')
+        ctx.fillStyle = glow
+        ctx.fillRect(0, 0, W, H)
+
+        for (let i = 0; i < n; i++) {
+          const r = (q) => hash(i * 977 + q * 131, 5)
+          const w = (64 + r(1) * 84) * U
+          const target = (110 + r(2) ** 1.6 * 520) * U
+          const cx = W / 2 + (i - (n - 1) / 2) * step + (r(4) - 0.5) * step * 0.4
+          const fromCenter = Math.abs(i - (n - 1) / 2) / ((n - 1) / 2)
+          // 0.18 的基础量是给「首帧可读」的：编辑器预览默认停在 t=0，
+          // 若第一帧一栋楼都没有，用户只会看到黑屏并以为预览坏了。
+          const grow = ease.outCubic(clamp(0.18 + 0.92 * seg(t, 0, 1.15) - fromCenter * 0.14))
+          const hh = target * grow
+          if (hh <= 0.5) continue
+          ctx.fillStyle = mix(C.night, C.far, 0.45 + r(3) * 0.35)
+          ctx.fillRect(cx - w / 2, baseY - hh, w, hh)
+
+          const cols = Math.max(2, Math.floor(w / (22 * U)))
+          const rows = Math.max(2, Math.floor(hh / (30 * U)))
+          const cw = w / (cols * 2 + 1)
+          for (let ci = 0; ci < cols; ci++) {
+            for (let ri = 0; ri < rows; ri++) {
+              const q = hash(i * 7919 + ci * 613 + ri * 89, 9)
+              if (q > 0.46) continue
+              const lit = ease.outCubic(seg(t, 0.8 + q * 2.6, 1.0 + q * 2.6))
+              if (lit <= 0.01) continue
+              ctx.save()
+              ctx.globalAlpha = 0.9 * lit
+              ctx.fillStyle = q > 0.24 ? C.warm : C.cool
+              ctx.fillRect(
+                cx - w / 2 + cw * (1 + ci * 2),
+                baseY - hh + (rows - 1 - ri) * 30 * U,
+                cw,
+                15 * U
+              )
+              ctx.restore()
+            }
+          }
+        }
+
+        // 地平线：宽度一开场就在（0.62 起，首帧就看得到那条光），后再慢慢拉满、变亮
+        const spread = clamp(0.62 + 0.38 * ease.outCubic(seg(t, 0, 1.0)))
+        const rise = 0.42 + 0.58 * ease.outCubic(seg(t, 0, 1.2))
+        const lw = W * 1.15 * spread
+        const lg = ctx.createLinearGradient(W / 2 - lw / 2, 0, W / 2 + lw / 2, 0)
+        lg.addColorStop(0, 'rgba(255,122,69,0)')
+        lg.addColorStop(0.5, 'rgba(255,160,120,0.9)')
+        lg.addColorStop(1, 'rgba(255,122,69,0)')
+        ctx.save()
+        ctx.globalAlpha = rise
+        ctx.fillStyle = lg
+        ctx.fillRect(W / 2 - lw / 2, baseY - 2.2 * U, lw, 4.2 * U)
+        ctx.restore()
+      }
+
+      // ── 车流：街道上扫过去的光尾（3D 投影后的屏幕空间渐变） ──
+      function traffic(t, cam, alpha) {
+        if (alpha <= 0.01) return
+        const lanes = [
+          { z: 30, dir: 1, col: C.warm, speed: 620, n: 5, off: 0 },
+          { z: -30, dir: -1, col: C.cool, speed: 560, n: 4, off: 520 }
+        ]
+        ctx.save()
+        ctx.lineCap = 'round'
+        for (const L of lanes) {
+          for (let i = 0; i < L.n; i++) {
+            const span = 3000
+            const ph = (t * L.speed + L.off + i * (span / L.n)) % span
+            const x = L.dir > 0 ? ph - span / 2 : span / 2 - ph
+            const a = cam.project([x, 16, L.z])
+            const tail = cam.project([x - L.dir * 170, 16, L.z])
+            if (a[2] <= 1 || tail[2] <= 1) continue
+            const g = ctx.createLinearGradient(tail[0], tail[1], a[0], a[1])
+            g.addColorStop(0, rgba(L.col, 0))
+            g.addColorStop(1, rgba(L.col, 0.95))
+            ctx.strokeStyle = g
+            ctx.lineWidth = Math.max(2, 5.5 * U)
+            ctx.shadowColor = L.col
+            ctx.shadowBlur = 14 * U
+            ctx.globalAlpha = alpha
+            ctx.beginPath()
+            ctx.moveTo(tail[0], tail[1])
+            ctx.lineTo(a[0], a[1])
+            ctx.stroke()
+          }
+        }
+        ctx.restore()
+      }
+
+      /** 字幕：逐字从下方顶上来；整行靠 alpha 淡入淡出 */
+      function drawCaption(text, y, alpha, k, size, color) {
+        if (alpha <= 0.002 || k <= 0.001) return
+        ctx.save()
+        ctx.font = FONT(size)
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        const chars = [...text]
+        const ws = chars.map((ch) => ctx.measureText(ch).width)
+        const total = ws.reduce((a, v) => a + v, 0)
+        let x = W / 2 - total / 2
+        ctx.shadowColor = 'rgba(0,0,0,0.7)'
+        ctx.shadowBlur = size * 0.2
+        ctx.shadowOffsetY = size * 0.02
+        chars.forEach((ch, i) => {
+          const e = ease.outCubic(clamp(k * chars.length - i))
+          ctx.globalAlpha = alpha * e
+          ctx.fillStyle = color
+          ctx.fillText(ch, x, y + (1 - e) * size * 0.5)
+          x += ws[i]
+        })
+        ctx.restore()
+      }
+
+      window.DUR = DUR
+      window.render = (t) => {
+        const hitFlash = clamp(pulse(t, HIT, 0.09))
+        const [sx, sy, sr] = shake(t, HIT, 22 * U, 0.26)
+
+        // 背景：夜色渐变，hit 的一瞬间泛暖
+        ctx.save()
+        const bgG = ctx.createLinearGradient(0, 0, 0, H)
+        bgG.addColorStop(0, mix('#04060B', C.warm, hitFlash * 0.22))
+        bgG.addColorStop(0.55, mix(C.night, C.deep, 0.7))
+        bgG.addColorStop(1, mix(C.night, '#0A0F1C', 0.9))
+        ctx.fillStyle = bgG
+        ctx.fillRect(0, 0, W, H)
+        ctx.restore()
+
+        ctx.save()
+        ctx.translate(sx, sy)
+
+        if (t < b(8)) {
+          // 第一场：地平线 + 剪影
+          skyline(t)
+        } else {
+          // 二至五场：2.5D 城市
+          const pitch = tween(t, [
+            [b(8), 0.6],
+            [b(16), 0.76, glide],
+            [b(24), 0.84, glide],
+            [b(26.5), 1.2, glide],
+            [b(34), 1.02, glide],
+            [b(40), 0.92]
+          ])
+          const yaw = tween(t, [
+            [b(8), -0.3],
+            [b(24), 0.08],
+            [b(40), 0.62]
+          ])
+          const dist = tween(t, [
+            [b(8), 3600],
+            [b(16), 3180, glide],
+            [b(24), 2900, glide],
+            [b(26.5), 4200, glide],
+            [b(40), 3800]
+          ])
+          const cam = camera3d({ W, H, pitch, yaw, dist, focal: 2400, target: [0, 80, 0] })
+          drawCity(t, cam)
+          traffic(t, cam, win(t, b(15.2), b(29), 0.7, 1.6) * 0.95)
+        }
+        ctx.restore()
+
+        // 字幕
+        drawCaption(
+          '城市醒着',
+          H * 0.815,
+          win(t, b(1.0), b(7.2), 0.55, 0.5),
+          seg(t, b(1.0), b(2.4)),
+          60 * U,
+          C.paper
+        )
+        drawCaption(
+          '一万扇窗',
+          H * 0.8,
+          win(t, b(9.2), b(15.4), 0.55, 0.5),
+          seg(t, b(9.2), b(11.2)),
+          64 * U,
+          C.paper
+        )
+        drawCaption(
+          '各自亮着',
+          H * 0.8,
+          win(t, b(17.2), b(23.4), 0.55, 0.5),
+          seg(t, b(17.2), b(19.2)),
+          64 * U,
+          C.paper
+        )
+        drawCaption(
+          '而你在其中',
+          H * 0.47,
+          win(t, b(25.0), b(31.4), 0.4, 0.55),
+          seg(t, b(25.0), b(27.2)),
+          104 * U,
+          C.paper
+        )
+
+        // 标题卡（16–20 s）：最后两秒留白，画面停在字上
+        const cardK = ease.outCubic(seg(t, b(32), b(34.2)))
+        drawCaption('城市入夜', H * 0.455, cardK, seg(t, b(32), b(35)), 116 * U, C.paper)
+        const lineK = ease.outCubic(seg(t, b(34), b(35.4)))
+        if (lineK > 0.001) {
+          ctx.save()
+          ctx.globalAlpha = 0.9 * lineK
+          ctx.fillStyle = C.warm
+          const lw = 320 * U * lineK
+          ctx.fillRect(W / 2 - lw / 2, H * 0.545, lw, 3 * U)
+          ctx.restore()
+        }
+        if (t > b(34.4)) {
+          ctx.save()
+          ctx.globalAlpha = 0.92 * ease.outCubic(seg(t, b(34.4), b(36)))
+          ctx.font = MONO(29 * U)
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillStyle = mix(C.paper, C.cool, 0.4)
+          ctx.fillText('TakeOne · 用 MCP 造的第 20 秒', W / 2, H * 0.595)
+          ctx.restore()
+        }
+
+        // hit 的一帧白闪
+        if (hitFlash > 0.02) {
+          ctx.save()
+          ctx.globalAlpha = hitFlash * 0.82
+          ctx.fillStyle = C.paper
+          ctx.fillRect(0, 0, W, H)
+          ctx.restore()
+        }
+
+        // 暗角：把注意力压回中心
+        ctx.save()
+        const vg = ctx.createRadialGradient(
+          W / 2,
+          H * 0.5,
+          Math.min(W, H) * 0.2,
+          W / 2,
+          H * 0.5,
+          Math.max(W, H) * 0.76
+        )
+        vg.addColorStop(0, 'rgba(0,0,0,0)')
+        vg.addColorStop(1, 'rgba(0,0,0,0.42)')
+        ctx.fillStyle = vg
+        ctx.fillRect(0, 0, W, H)
+        ctx.restore()
+
+        // 4 s 的剪辑点：一记暖光闪（不是黑场 —— 黑场会被 qa 判成黑帧，而且夜景里黑场只剩一片死黑）
+        const cut = win(t, b(8) - 0.16, b(8) + 0.16, 0.16, 0.16)
+        if (cut > 0.002) {
+          ctx.save()
+          ctx.globalAlpha = cut * 0.32
+          ctx.fillStyle = C.warm
+          ctx.fillRect(0, 0, W, H)
+          ctx.restore()
+        }
+      }
+
+      await loadFonts([FONT(116 * U), MONO(29 * U)])
+      window.render(0)
+      window.READY = true
+    </script>
+  </body>
+</html>

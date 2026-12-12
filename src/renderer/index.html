@@ -1,0 +1,824 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>启镜 TakeOne</title>
+    <!-- https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP -->
+    <!-- img-src 放行回环：风格海报 GET /skills/poster 与素材一样走 127.0.0.1:<port>，
+         打包态下 'self' 不覆盖回环源，漏了这一条 99 张海报会被静默拦成纯文字卡。
+         img-src 再放行 https: 只为推广卡的云端 icon（listPromoLinks 返回的 https 图址）；
+         connect-src 仍锁回环——renderer 依旧不直连远端接口，远端只许进 <img>。
+         frame-src/child-src 放行回环是给工作站监视器的 iframe 留口：画面只从
+         /studio/preview/index.html?host=takeone 加载，不注入第三方页面。 -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; font-src 'self' data:; script-src 'self' 'sha256-NCKmeVPH59uRWXlAyHL3SKjU3U/8AzVjNFnE6IQwYqk='; style-src 'self' 'unsafe-inline'; img-src 'self' http://127.0.0.1:* https: data: blob:; connect-src 'self' http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; media-src 'self' http://127.0.0.1:* blob: data:; worker-src 'self' blob:; frame-src 'self' http://127.0.0.1:*; child-src 'self' http://127.0.0.1:*"
+    />
+    <!-- ===== 启动品牌页（内联零依赖；script-src 里的 sha256 是 head 末尾随机方向
+         内联脚本的白名单，CSP 不放 unsafe-inline，改脚本内容必须同步重算 hash，
+         splash.test.ts 会现算比对，漂了直接红）=====
+         视觉对齐官网仓库 takeone-website：#08080f 深底 + 星云紫 #8b5cf6 + Anton 字标 + 闪动的紫点。
+         纯 CSS/SVG 关键帧，零 JS：图标四拍长成（外框/镜头描边 draw-on、T 形条 scale，约 2.8s）；
+         上下双胶片带用官网同款 35mm 齿孔 mask（上条正片、下条负片），开局从两侧滚入、退场同向穿场，
+         画格内容无缝滚动（轨道初始 4 组，超宽屏由 main.tsx 再补宽）；TAKEONE 是 SVG 描边逐字绘制
+         （stroke-dash 画出轮廓 → 跟进填实），不再用 clip-path 逐字浮现。
+         退场整帧推镜虚化 + 胶片滚出；不做光圈放大、不做横线扫动、没有底部进度条（用户明确去掉）。
+         整套动画自带退场（完整画面约 6.6s），React 挂载后只把节点摘掉。
+         Anton (SIL OFL 1.1) 以 data URI 内联：打包态 renderer 走 file://，外部字体相对
+         路径会转义到盘根，内联最稳；与官网仓库 takeone-website 的 fonts/anton-latin.woff2 同一份。 -->
+    <style>
+      /* 退场时绝不能闪白：bundle / 主题 CSS 到位前，body 先垫上与启动页同色的深底。
+         main.css 的 body.bg-background 在它之后加载，会自然接管成当前主题背景。 */
+      html,
+      body {
+        background: #08080f;
+      }
+      @font-face {
+        font-family: AntonSplash;
+        src: url(data:font/woff2;base64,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)
+          format('woff2');
+        font-style: normal;
+        font-weight: 400;
+        font-display: block;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background: #08080f;
+        color: #e9e9f4;
+        font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        -webkit-app-region: no-drag;
+        animation: sp-exit 1s cubic-bezier(0.7, 0, 0.2, 1) 5.6s forwards;
+      }
+      .sp-grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(139, 92, 246, 0.07) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(139, 92, 246, 0.07) 1px, transparent 1px);
+        background-size: 52px 52px;
+        -webkit-mask-image: radial-gradient(ellipse at center, #000 10%, transparent 72%);
+        mask-image: radial-gradient(ellipse at center, #000 10%, transparent 72%);
+        animation: sp-grid-out 0.9s 5.4s ease forwards;
+      }
+      .sp-glow {
+        position: absolute;
+        width: 70vmin;
+        height: 70vmin;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(139, 92, 246, 0.28), rgba(139, 92, 246, 0) 68%);
+        animation:
+          sp-breathe 3.2s ease-in-out infinite alternate,
+          sp-glow-out 1s 5.35s ease-out forwards;
+      }
+      .sp-watermark {
+        position: absolute;
+        font-family: AntonSplash, Impact, sans-serif;
+        font-size: 24vw;
+        line-height: 1;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+        color: rgba(139, 92, 246, 0.032);
+        transform: translateY(-7%);
+        animation:
+          sp-fade 1.4s ease both,
+          sp-veil-out 0.8s 5.4s ease forwards;
+      }
+      .sp-corner {
+        position: absolute;
+        font-family: AntonSplash, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        font-size: 12px;
+        letter-spacing: 0.22em;
+        color: #9c9cb4;
+        opacity: 0;
+        animation:
+          sp-fade 0.8s 2.2s ease forwards,
+          sp-corner-out 0.7s 5.4s ease forwards;
+      }
+      /* ===== 双胶片带（官网 02 hero 的 35mm 跑马灯客户端版）=====
+         上条紫底正片、下条暗底负片，反向倾斜呼应官网双条；退场时交叉滚出，
+         像两卷胶片各自收卷。基准链路：顶条「左进 → 内容右滚 → 右出」，底条全程镜像；
+         2026-11-09 用户要求每次启动随机方向——head 内联脚本 50% 概率挂 sp-film-flip
+         整体镜像（见下方翻转规则），两条的进/滚/出/倾斜永远相反。
+         齿孔是官网同款 SVG 圆角矩形 mask（周期 22px），画格宽 132px = 6 个孔周期，
+         两份内容 translateX(-50%) 无缝循环；轨道不够宽由 main.tsx 启动时翻倍补齐。 */
+      .sp-film {
+        position: absolute;
+        left: -5vw;
+        width: 110vw;
+        z-index: 1;
+        pointer-events: none;
+      }
+      /* 整链同向（用户要求）：基准时顶条从左滚入、内容向右滚、向右滚出；底条全程镜像。
+         倾斜角收进 --sp-rot，进/出关键帧两条条通用，只是方向取反。
+         sp-film-flip（head 脚本随机挂上）会把整条链路镜像，见下方翻转规则。 */
+      .sp-film-top {
+        --sp-rot: -1.4deg;
+        top: 11vh;
+        transform: rotate(var(--sp-rot));
+        animation:
+          sp-film-in-l 0.7s 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94) both,
+          sp-film-out-r 0.95s 5.35s cubic-bezier(0.5, 0, 0.75, 0.4) forwards;
+      }
+      .sp-film-bottom {
+        --sp-rot: 1.4deg;
+        bottom: 11vh;
+        transform: rotate(var(--sp-rot));
+        animation:
+          sp-film-in-r 0.7s 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94) both,
+          sp-film-out-l 0.95s 5.35s cubic-bezier(0.5, 0, 0.75, 0.4) forwards;
+      }
+      .sp-film-strip {
+        overflow: hidden;
+        border-top: 1px solid rgba(8, 8, 15, 0.45);
+        border-bottom: 1px solid rgba(8, 8, 15, 0.45);
+        box-shadow: 0 12px 34px -14px rgba(0, 0, 0, 0.85);
+      }
+      .sp-film-track {
+        display: flex;
+        align-items: center;
+        width: max-content;
+        height: 64px;
+        background-color: #8b5cf6;
+        background-image: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.05),
+          rgba(255, 255, 255, 0) 30%,
+          rgba(255, 255, 255, 0) 70%,
+          rgba(255, 255, 255, 0.03)
+        );
+        --sp-perf: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='16'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M0 0h22v16H0z M6.8 3.5h8.4a2.3 2.3 0 0 1 2.3 2.3v4.4a2.3 2.3 0 0 1 -2.3 2.3H6.8a2.3 2.3 0 0 1 -2.3 -2.3V5.8a2.3 2.3 0 0 1 2.3 -2.3z'/%3E%3C/svg%3E");
+        -webkit-mask-image: var(--sp-perf), var(--sp-perf), linear-gradient(#fff, #fff);
+        -webkit-mask-size:
+          22px 16px,
+          22px 16px,
+          100% calc(100% - 32px);
+        -webkit-mask-position:
+          0 0,
+          0 100%,
+          0 16px;
+        -webkit-mask-repeat: repeat-x, repeat-x, no-repeat;
+        mask-image: var(--sp-perf), var(--sp-perf), linear-gradient(#fff, #fff);
+        mask-size:
+          22px 16px,
+          22px 16px,
+          100% calc(100% - 32px);
+        mask-position:
+          0 0,
+          0 100%,
+          0 16px;
+        mask-repeat: repeat-x, repeat-x, no-repeat;
+        animation: sp-film-scroll 21s linear infinite;
+      }
+      /* 顶条内容向右滚（基准 scroll 向左，reverse 反转），与顶条「左进右出」整链同向 */
+      .sp-film-top .sp-film-track {
+        animation-direction: reverse;
+      }
+      .sp-film-item {
+        position: relative;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 132px;
+        height: 32px;
+        background-image: linear-gradient(
+          0deg,
+          rgba(233, 233, 244, 0.14),
+          rgba(233, 233, 244, 0.14)
+        );
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        font-family: AntonSplash, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        font-size: 14px;
+        font-weight: 400;
+        letter-spacing: 0.08em;
+        white-space: nowrap;
+        color: #fff;
+        filter: saturate(1.2);
+      }
+      .sp-film-no {
+        position: absolute;
+        top: 1px;
+        right: 5px;
+        font-size: 9px;
+        font-style: normal;
+        line-height: 1;
+        letter-spacing: 0.05em;
+        color: rgba(255, 255, 255, 0.75);
+      }
+      /* 负片条：暗底描边字，与官网 .ticker-ink 同款；内容向左滚，与底条「右进左出」整链同向 */
+      .sp-film-ink .sp-film-track {
+        background-color: #10101f;
+        animation-duration: 34s;
+      }
+      .sp-film-ink .sp-film-item {
+        background-image: linear-gradient(0deg, rgba(139, 92, 246, 0.12), rgba(139, 92, 246, 0.12));
+        border-color: rgba(139, 92, 246, 0.4);
+        color: transparent;
+        -webkit-text-stroke: 1px rgba(233, 233, 244, 0.55);
+      }
+      .sp-film-ink .sp-film-no {
+        color: rgba(167, 139, 250, 0.85);
+        -webkit-text-stroke: 0;
+      }
+      /* ===== 每次启动随机方向 =====
+         head 里的内联脚本以 50% 概率给 <html> 挂 sp-film-flip：整链方向镜像——
+         上条改「右进 → 内容向左滚 → 左出 → 右倾」，下条改「左进 → 向右滚 → 右出 → 左倾」。
+         两条永远相反：翻转只交换两条的进/滚/出与倾斜符号，不出现第三种方向组合；
+         入场/滚出时长、缓动、0.35s 空窗全部沿用基准值，只换方向。 */
+      .sp-film-flip .sp-film-top {
+        --sp-rot: 1.4deg;
+        animation:
+          sp-film-in-r 0.7s 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94) both,
+          sp-film-out-l 0.95s 5.35s cubic-bezier(0.5, 0, 0.75, 0.4) forwards;
+      }
+      .sp-film-flip .sp-film-bottom {
+        --sp-rot: -1.4deg;
+        animation:
+          sp-film-in-l 0.7s 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94) both,
+          sp-film-out-r 0.95s 5.35s cubic-bezier(0.5, 0, 0.75, 0.4) forwards;
+      }
+      /* 翻转时内容滚动跟着整链走：顶条回到基准向左滚，负片条取反向 */
+      .sp-film-flip .sp-film-top .sp-film-track {
+        animation-direction: normal;
+      }
+      .sp-film-flip .sp-film-ink .sp-film-track {
+        animation-direction: reverse;
+      }
+      .sp-corner.tl {
+        top: 22px;
+        left: 26px;
+      }
+      .sp-corner.br {
+        right: 26px;
+        bottom: 26px;
+      }
+      .sp-center {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        animation: sp-zoom 1s 5.35s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+      }
+      /* 图标四拍慢速生长：外框描边 → 镜头环 → T 横 → T 竖，约 2.85s 才成型 */
+      .sp-mark {
+        width: 104px;
+        height: 104px;
+        filter: drop-shadow(0 0 38px rgba(139, 92, 246, 0.45));
+        animation:
+          sp-mark-in 1s cubic-bezier(0.16, 1, 0.3, 1) both,
+          sp-mark-out 0.9s 5.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+      }
+      .sp-fill,
+      .sp-sheen {
+        opacity: 0;
+        animation: sp-fade 1.2s 0.5s ease forwards;
+      }
+      .sp-frame {
+        stroke-dasharray: 470;
+        stroke-dashoffset: 470;
+        animation: sp-draw 1.8s 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      /* O 环两拍：半透明整圈先描出来，实心的下半圈白弧再压上去（官方图标的带子正反面） */
+      .sp-lens {
+        stroke-dasharray: 128;
+        stroke-dashoffset: 128;
+        transform: rotate(-90deg);
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: sp-draw 1.2s 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .sp-lens-b {
+        stroke-dasharray: 66;
+        stroke-dashoffset: 66;
+        animation: sp-draw 0.9s 1.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .sp-bar-x {
+        transform-box: fill-box;
+        transform-origin: left center;
+        animation: sp-grow-x 0.9s 1.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .sp-bar-y {
+        transform-box: fill-box;
+        transform-origin: center top;
+        animation: sp-grow-y 0.9s 1.95s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      /* TAKEONE 绘制生成：SVG text 描边 dash 从零画出（dasharray 700 覆盖最宽的 O），
+         逐字错拍起笔；描完 fill 再跟进填实，像被一笔笔画出来的 */
+      .sp-wordmark {
+        display: flex;
+        align-items: baseline;
+        margin: 28px 0 0;
+        font-size: clamp(52px, 8vw, 108px);
+        line-height: 0.96;
+        letter-spacing: 0.02em;
+        color: #e9e9f4;
+      }
+      .sp-word-svg {
+        display: block;
+        width: clamp(220px, 34vw, 450px);
+        height: auto;
+        overflow: visible;
+        animation: sp-word-out 0.8s 5.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+      }
+      .sp-word-svg text {
+        font-family: AntonSplash, Impact, 'Arial Black', sans-serif;
+        font-size: 130px;
+      }
+      .sp-word-svg tspan {
+        fill: #e9e9f4;
+        fill-opacity: 0;
+        stroke: #e9e9f4;
+        stroke-width: 1.4;
+        stroke-dasharray: 700;
+        stroke-dashoffset: 700;
+        animation:
+          sp-ink-draw 1.15s cubic-bezier(0.4, 0, 0.2, 1) both,
+          sp-ink-fill 0.7s ease forwards;
+        animation-delay: calc(2.45s + var(--i) * 0.09s), calc(3.4s + var(--i) * 0.09s);
+      }
+      .sp-wordmark .sp-dot {
+        display: inline-block;
+        width: 0.13em;
+        height: 0.13em;
+        margin-left: 0.06em;
+        background: #8b5cf6;
+        opacity: 0;
+        animation:
+          sp-dot-pop 0.55s 4.25s cubic-bezier(0.16, 1, 0.3, 1) both,
+          sp-dot-flash 2.4s 4.6s ease-in-out infinite,
+          sp-dot-out 0.7s 5.45s ease forwards;
+      }
+      .sp-tag {
+        margin: 20px 0 0;
+        font-family: AntonSplash, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        font-size: 12px;
+        letter-spacing: 0.32em;
+        color: #9c9cb4;
+        animation:
+          sp-wipe 0.85s 4.35s cubic-bezier(0.16, 1, 0.3, 1) both,
+          sp-veil-out 0.6s 5.4s ease forwards;
+      }
+      .sp-dots {
+        display: flex;
+        gap: 9px;
+        margin-top: 22px;
+        opacity: 0;
+        animation:
+          sp-fade 0.6s 4.7s ease forwards,
+          sp-veil-out 0.6s 5.4s ease forwards;
+      }
+      .sp-dots i {
+        width: 5px;
+        height: 5px;
+        background: #8b5cf6;
+        transform: rotate(45deg);
+        opacity: 0.25;
+        animation: sp-blink 1.1s 4.7s ease-in-out infinite;
+      }
+      .sp-dots i:nth-child(2) {
+        animation-delay: 4.84s;
+      }
+      .sp-dots i:nth-child(3) {
+        animation-delay: 4.98s;
+      }
+      /* 退场只留中心绽放，与 sp-exit 叠着走完；不要光圈放大、不要横线扫动 */
+      .sp-bloom {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          circle at 50% 50%,
+          rgba(233, 225, 255, 0.85) 0%,
+          rgba(139, 92, 246, 0.4) 22%,
+          transparent 62%
+        );
+        opacity: 0;
+        animation: sp-bloom 1s 5s ease-out forwards;
+      }
+      @keyframes sp-fade {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes sp-draw {
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes sp-grow-x {
+        from {
+          transform: scaleX(0);
+        }
+        to {
+          transform: scaleX(1);
+        }
+      }
+      @keyframes sp-grow-y {
+        from {
+          transform: scaleY(0);
+        }
+        to {
+          transform: scaleY(1);
+        }
+      }
+      @keyframes sp-mark-in {
+        from {
+          opacity: 0;
+          transform: scale(0.82);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes sp-ink-draw {
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes sp-ink-fill {
+        to {
+          fill-opacity: 1;
+        }
+      }
+      @keyframes sp-dot-pop {
+        from {
+          opacity: 0;
+          transform: scale(0);
+        }
+        70% {
+          opacity: 1;
+          transform: scale(1.35);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes sp-dot-flash {
+        0%,
+        100% {
+          box-shadow: 0 0 26px rgba(139, 92, 246, 0.95);
+          opacity: 1;
+        }
+        50% {
+          box-shadow: 0 0 8px rgba(139, 92, 246, 0.35);
+          opacity: 0.4;
+        }
+      }
+      @keyframes sp-wipe {
+        from {
+          clip-path: inset(0 100% 0 0);
+        }
+        to {
+          clip-path: inset(0 0 0 0);
+        }
+      }
+      @keyframes sp-blink {
+        0%,
+        100% {
+          opacity: 0.25;
+          transform: rotate(45deg) translateY(0);
+        }
+        50% {
+          opacity: 1;
+          transform: rotate(45deg) translateY(-4px);
+        }
+      }
+      /* ===== 退场关键帧：镜头感转场 ===== */
+      /* 前景只做位移/虚化，透明度统一交给 sp-exit：整帧一起退，别先散成一片黑。
+         字标 svg 整体上移虚化（tspan 不可 transform，退场在 svg 层做）。 */
+      @keyframes sp-word-out {
+        to {
+          transform: translateY(-0.28em) scale(1.1);
+          filter: blur(6px);
+        }
+      }
+      @keyframes sp-dot-out {
+        to {
+          transform: scale(2.4);
+        }
+      }
+      @keyframes sp-mark-out {
+        40% {
+          filter: drop-shadow(0 0 70px rgba(196, 181, 253, 0.9)) brightness(1.5);
+        }
+        to {
+          transform: scale(1.4) rotate(6deg);
+          filter: blur(12px);
+        }
+      }
+      @keyframes sp-zoom {
+        from {
+          transform: scale(1);
+        }
+        to {
+          transform: scale(1.22);
+        }
+      }
+      @keyframes sp-veil-out {
+        to {
+          filter: blur(6px);
+        }
+      }
+      @keyframes sp-corner-out {
+        to {
+          transform: translateY(-8px);
+          filter: blur(4px);
+        }
+      }
+      @keyframes sp-grid-out {
+        to {
+          opacity: 0;
+          transform: scale(1.3);
+        }
+      }
+      @keyframes sp-glow-out {
+        to {
+          opacity: 0;
+          transform: scale(2.4);
+        }
+      }
+      @keyframes sp-bloom {
+        0% {
+          opacity: 0;
+          transform: scale(0.3);
+        }
+        30% {
+          opacity: 0.75;
+          transform: scale(1);
+        }
+        to {
+          opacity: 0;
+          transform: scale(1.9);
+        }
+      }
+      @keyframes sp-breathe {
+        from {
+          opacity: 0.55;
+          transform: scale(0.9);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1.12);
+        }
+      }
+      /* ===== 胶片带：滚入 / 无缝循环 / 同向滚出（进、滚、出整链一个方向） ===== */
+      @keyframes sp-film-scroll {
+        to {
+          transform: translateX(-50%);
+        }
+      }
+      @keyframes sp-film-in-l {
+        from {
+          transform: translateX(-115vw) rotate(var(--sp-rot));
+        }
+        to {
+          transform: rotate(var(--sp-rot));
+        }
+      }
+      @keyframes sp-film-in-r {
+        from {
+          transform: translateX(115vw) rotate(var(--sp-rot));
+        }
+        to {
+          transform: rotate(var(--sp-rot));
+        }
+      }
+      /* 滚出与滚入同向穿场：进哪边出哪边，位移与内容滚动同向；距离 115vw 确保完全出画 */
+      @keyframes sp-film-out-l {
+        to {
+          transform: translateX(-115vw) rotate(var(--sp-rot));
+          filter: blur(3px);
+        }
+      }
+      @keyframes sp-film-out-r {
+        to {
+          transform: translateX(115vw) rotate(var(--sp-rot));
+          filter: blur(3px);
+        }
+      }
+      @keyframes sp-exit {
+        0% {
+          opacity: 1;
+          filter: blur(0) brightness(1);
+          transform: scale(1);
+        }
+        35% {
+          filter: blur(2px) brightness(1.35);
+        }
+        to {
+          opacity: 0;
+          visibility: hidden;
+          filter: blur(16px) brightness(1.6);
+          transform: scale(1.08);
+          pointer-events: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash,
+        #splash * {
+          animation-duration: 0.01ms !important;
+          animation-delay: 0s !important;
+          animation-iteration-count: 1 !important;
+        }
+        /* 绽放层跳过：0 延迟瞬间跑完会留下一次白闪；胶片带整体不进画面 */
+        #splash .sp-bloom,
+        #splash .sp-film {
+          display: none;
+        }
+        #splash .sp-word-svg,
+        #splash .sp-dot,
+        #splash .sp-mark,
+        #splash .sp-center,
+        #splash .sp-tag,
+        #splash .sp-dots,
+        #splash .sp-corner,
+        #splash .sp-grid,
+        #splash .sp-glow,
+        #splash .sp-watermark {
+          animation: sp-fade 0.01ms 0s ease both !important;
+        }
+        #splash {
+          animation: sp-exit 0.3s 0.45s forwards !important;
+        }
+      }
+    </style>
+    <script>
+      // 每次启动随机定方向：50% 概率整体镜像胶片带（sp-film-flip 见样式表翻转规则）。
+      // 翻的是「两条交换进/滚/出方向 + 倾斜取反」，两条永远相反，不出现第三种组合。
+      // 必须在首次绘制前跑（head 内联同步执行），否则入场动画已经按基准方向起跑。
+      if (Math.random() < 0.5) document.documentElement.classList.add('sp-film-flip')
+    </script>
+  </head>
+
+  <body>
+    <div id="splash" role="img" aria-label="启镜 TakeOne 正在启动">
+      <div class="sp-grid" aria-hidden="true"></div>
+      <div class="sp-glow" aria-hidden="true"></div>
+      <span class="sp-watermark" aria-hidden="true">TAKEONE</span>
+      <!-- 双胶片带：开局滚入、退场交叉滚出（齿孔 mask 与画格对齐官网 02 跑马灯） -->
+      <div class="sp-film sp-film-top" aria-hidden="true">
+        <div class="sp-film-strip">
+          <div class="sp-film-track">
+            <span class="sp-film-item">一句话，开机<i class="sp-film-no">01A</i></span
+            ><span class="sp-film-item">TAKEONE<i class="sp-film-no">02A</i></span
+            ><span class="sp-film-item">五角色流水线<i class="sp-film-no">03A</i></span
+            ><span class="sp-film-item">海量风格卡<i class="sp-film-no">04A</i></span
+            ><span class="sp-film-item">出片先过审<i class="sp-film-no">05A</i></span
+            ><span class="sp-film-item">ROLLING<i class="sp-film-no">06A</i></span
+            ><span class="sp-film-item">数据本地<i class="sp-film-no">07A</i></span
+            ><span class="sp-film-item">数据不出本机<i class="sp-film-no">08A</i></span>
+            <span class="sp-film-item">一句话，开机<i class="sp-film-no">01A</i></span
+            ><span class="sp-film-item">TAKEONE<i class="sp-film-no">02A</i></span
+            ><span class="sp-film-item">五角色流水线<i class="sp-film-no">03A</i></span
+            ><span class="sp-film-item">海量风格卡<i class="sp-film-no">04A</i></span
+            ><span class="sp-film-item">出片先过审<i class="sp-film-no">05A</i></span
+            ><span class="sp-film-item">ROLLING<i class="sp-film-no">06A</i></span
+            ><span class="sp-film-item">数据本地<i class="sp-film-no">07A</i></span
+            ><span class="sp-film-item">数据不出本机<i class="sp-film-no">08A</i></span>
+            <span class="sp-film-item">一句话，开机<i class="sp-film-no">01A</i></span
+            ><span class="sp-film-item">TAKEONE<i class="sp-film-no">02A</i></span
+            ><span class="sp-film-item">五角色流水线<i class="sp-film-no">03A</i></span
+            ><span class="sp-film-item">海量风格卡<i class="sp-film-no">04A</i></span
+            ><span class="sp-film-item">出片先过审<i class="sp-film-no">05A</i></span
+            ><span class="sp-film-item">ROLLING<i class="sp-film-no">06A</i></span
+            ><span class="sp-film-item">数据本地<i class="sp-film-no">07A</i></span
+            ><span class="sp-film-item">数据不出本机<i class="sp-film-no">08A</i></span>
+            <span class="sp-film-item">一句话，开机<i class="sp-film-no">01A</i></span
+            ><span class="sp-film-item">TAKEONE<i class="sp-film-no">02A</i></span
+            ><span class="sp-film-item">五角色流水线<i class="sp-film-no">03A</i></span
+            ><span class="sp-film-item">海量风格卡<i class="sp-film-no">04A</i></span
+            ><span class="sp-film-item">出片先过审<i class="sp-film-no">05A</i></span
+            ><span class="sp-film-item">ROLLING<i class="sp-film-no">06A</i></span
+            ><span class="sp-film-item">数据本地<i class="sp-film-no">07A</i></span
+            ><span class="sp-film-item">数据不出本机<i class="sp-film-no">08A</i></span>
+          </div>
+        </div>
+      </div>
+      <div class="sp-film sp-film-bottom sp-film-ink" aria-hidden="true">
+        <div class="sp-film-strip">
+          <div class="sp-film-track">
+            <span class="sp-film-item">知识科普<i class="sp-film-no">01B</i></span
+            ><span class="sp-film-item">教材动画<i class="sp-film-no">02B</i></span
+            ><span class="sp-film-item">产品宣传<i class="sp-film-no">03B</i></span
+            ><span class="sp-film-item">营销号<i class="sp-film-no">04B</i></span
+            ><span class="sp-film-item">实拍剪辑<i class="sp-film-no">05B</i></span
+            ><span class="sp-film-item">数据本地<i class="sp-film-no">06B</i></span
+            ><span class="sp-film-item">NO CLOUD<i class="sp-film-no">07B</i></span
+            ><span class="sp-film-item">离线可跑<i class="sp-film-no">08B</i></span>
+            <span class="sp-film-item">知识科普<i class="sp-film-no">01B</i></span
+            ><span class="sp-film-item">教材动画<i class="sp-film-no">02B</i></span
+            ><span class="sp-film-item">产品宣传<i class="sp-film-no">03B</i></span
+            ><span class="sp-film-item">营销号<i class="sp-film-no">04B</i></span
+            ><span class="sp-film-item">实拍剪辑<i class="sp-film-no">05B</i></span
+            ><span class="sp-film-item">数据本地<i class="sp-film-no">06B</i></span
+            ><span class="sp-film-item">NO CLOUD<i class="sp-film-no">07B</i></span
+            ><span class="sp-film-item">离线可跑<i class="sp-film-no">08B</i></span>
+            <span class="sp-film-item">知识科普<i class="sp-film-no">01B</i></span
+            ><span class="sp-film-item">教材动画<i class="sp-film-no">02B</i></span
+            ><span class="sp-film-item">产品宣传<i class="sp-film-no">03B</i></span
+            ><span class="sp-film-item">营销号<i class="sp-film-no">04B</i></span
+            ><span class="sp-film-item">实拍剪辑<i class="sp-film-no">05B</i></span
+            ><span class="sp-film-item">数据本地<i class="sp-film-no">06B</i></span
+            ><span class="sp-film-item">NO CLOUD<i class="sp-film-no">07B</i></span
+            ><span class="sp-film-item">离线可跑<i class="sp-film-no">08B</i></span>
+            <span class="sp-film-item">知识科普<i class="sp-film-no">01B</i></span
+            ><span class="sp-film-item">教材动画<i class="sp-film-no">02B</i></span
+            ><span class="sp-film-item">产品宣传<i class="sp-film-no">03B</i></span
+            ><span class="sp-film-item">营销号<i class="sp-film-no">04B</i></span
+            ><span class="sp-film-item">实拍剪辑<i class="sp-film-no">05B</i></span
+            ><span class="sp-film-item">数据本地<i class="sp-film-no">06B</i></span
+            ><span class="sp-film-item">NO CLOUD<i class="sp-film-no">07B</i></span
+            ><span class="sp-film-item">离线可跑<i class="sp-film-no">08B</i></span>
+          </div>
+        </div>
+      </div>
+      <span class="sp-corner tl" aria-hidden="true">TAKEONE — AI FILM STUDIO · BOOT SEQUENCE</span>
+      <span class="sp-corner br" aria-hidden="true"
+        >DEVELOPED BY LUXI · LOCAL FIRST · (c) 2026</span
+      >
+      <div class="sp-center">
+        <!-- 与 build/icon.svg（提案 E「一条过」）逐坐标一致：O 上半圈 0.38 透明、下半圈实心白弧 -->
+        <svg class="sp-mark" viewBox="0 0 128 128" aria-hidden="true">
+          <defs>
+            <linearGradient id="sp-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#6a3093" />
+              <stop offset="1" stop-color="#a044ff" />
+            </linearGradient>
+            <linearGradient id="sp-sheen" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffffff" stop-opacity="0.1" />
+              <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <rect class="sp-fill" width="128" height="128" rx="28" fill="url(#sp-grad)" />
+          <path
+            class="sp-sheen"
+            d="M0 28 Q0 0 28 0 H100 Q128 0 128 28 V64 H0 Z"
+            fill="url(#sp-sheen)"
+          />
+          <rect
+            class="sp-frame"
+            x="1"
+            y="1"
+            width="126"
+            height="126"
+            rx="27"
+            fill="none"
+            stroke="#a78bfa"
+            stroke-width="2"
+          />
+          <circle
+            class="sp-lens"
+            cx="88"
+            cy="66"
+            r="20"
+            fill="none"
+            stroke="#ffffff"
+            stroke-width="15"
+            stroke-opacity="0.38"
+          />
+          <path
+            class="sp-lens-b"
+            d="M107 72.2 A20 20 0 0 1 69 72.2"
+            fill="none"
+            stroke="#ffffff"
+            stroke-width="15"
+            stroke-linecap="round"
+          />
+          <rect class="sp-bar-x" x="16" y="28" width="58" height="16" rx="8" fill="#ffffff" />
+          <rect class="sp-bar-y" x="37" y="28" width="16" height="70" rx="8" fill="#ffffff" />
+        </svg>
+        <!-- TAKEONE 绘制生成：描边 dash 逐字画出再填实；textLength 强制总宽，免字体度量漂移 -->
+        <p class="sp-wordmark" aria-hidden="true">
+          <svg class="sp-word-svg" viewBox="0 0 560 108" aria-hidden="true">
+            <text x="6" y="100" textLength="548" lengthAdjust="spacing">
+              <tspan style="--i: 0">T</tspan>
+              <tspan style="--i: 1">A</tspan>
+              <tspan style="--i: 2">K</tspan>
+              <tspan style="--i: 3">E</tspan>
+              <tspan style="--i: 4">O</tspan>
+              <tspan style="--i: 5">N</tspan>
+              <tspan style="--i: 6">E</tspan>
+            </text>
+          </svg>
+          <i class="sp-dot"></i>
+        </p>
+        <p class="sp-tag" aria-hidden="true">— CONSIDER IT SHOT.</p>
+        <div class="sp-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
+      <div class="sp-bloom" aria-hidden="true"></div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

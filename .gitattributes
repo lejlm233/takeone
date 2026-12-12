@@ -1,0 +1,18 @@
+# 行尾统一 LF（Windows 上 core.autocrlf=true 会把工作区重写成 CRLF，
+# prettier 门禁会挂 9629 条 Delete CR 警告——2026-11-06 踩过一次）。
+* text=auto eol=lf
+
+# 二进制资源不做任何转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.mp3 binary
+*.mp4 binary
+*.wav binary
+*.webm binary
+*.woff binary
+*.woff2 binary
+*.zip binary

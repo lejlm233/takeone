@@ -1,0 +1,16 @@
+{
+  "id": "lemo-opuscar-styles",
+  "source": "https://github.com/lemomo-ai/lemo-opuscar",
+  "upstream": "LemoLab",
+  "license": "MIT",
+  "licenseFile": "LICENSE",
+  "capturedAt": "2026-11-12",
+  "styleCount": 100,
+  "indexFile": "INDEX.md",
+  "includes": ["styles/<slug>/style.json", "styles/<slug>/STYLE.md", "styles/<slug>/FLASH.md", "posters/<slug>.webp"],
+  "coreFile": "CORE.json",
+  "coreCount": 28,
+  "postersLicense": "CC BY 4.0",
+  "postersLicenseNote": "海报属上游 demo 静帧，CC BY 4.0 允许随包分发，署名 LemoLab + 仓库链接（见 ATTRIBUTION.md 与设置「关于」页）；随包版本仅缩放到 960×540 并重编码为 WebP，无内容修改；demo 影片本体与三条配音音轨仍不随包。",
+  "readOnly": true
+}

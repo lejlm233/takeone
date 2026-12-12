@@ -1,0 +1,149 @@
+<html>
+<head>
+<meta charset="utf-8">
+<title>TakeOne - starting</title>
+<HTA:APPLICATION
+  ID="oApp"
+  APPLICATIONNAME="TakeOne Launcher"
+  BORDER="none"
+  CAPTION="no"
+  SHOWINTASKBAR="no"
+  SYSMENU="no"
+  MAXIMIZEBUTTON="no"
+  MINIMIZEBUTTON="no"
+  INNERBORDER="no"
+  SCROLL="no"
+  SELECTION="no"
+  CONTEXTMENU="no"
+  SINGLEINSTANCE="yes"
+/>
+<!--
+  Cold-start progress notice for start.bat.
+  Pure ASCII on purpose: mshta reads .hta files with the system ANSI code page,
+  so Chinese literals would turn into mojibake on a zh-CN machine.
+  Polls %APPDATA%\takeone\dev.log, follows the build phases, and closes itself
+  as soon as "[takeone] loopback api on http://" appears. On a real failure it
+  stays open and shows the log path. "Dismiss" only closes this notice; it never
+  touches the hidden launcher process.
+  Self-check: mshta.exe start-splash.hta /selftest  (window closes in 1.5 s)
+-->
+<style>
+  body { margin: 0; background: #14151a; color: #e9eaf0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 13px; }
+  #card { padding: 18px 20px 14px; border: 1px solid #34364a; border-radius: 12px; background: #14151a; }
+  h1 { margin: 0 0 4px; font-size: 15px; font-weight: 500; letter-spacing: .04em; }
+  #sub { color: #8e91a4; font-size: 12px; margin: 0 0 16px; }
+  #phase { color: #c8cbf5; font-size: 13px; min-height: 20px; }
+  #wait { color: #8e91a4; font-size: 12px; margin-top: 10px; }
+  .foot { color: #6e7183; font-size: 11px; margin-top: 14px; word-break: break-all; }
+  #dismiss { float: right; margin-top: -2px; padding: 3px 10px; font-size: 11px; color: #8e91a4; background: transparent; border: 1px solid #34364a; border-radius: 6px; cursor: pointer; font-family: inherit; }
+  #dismiss:hover { color: #e9eaf0; }
+  .bad #phase { color: #f09595; }
+</style>
+<script language="VBScript">
+Dim fso, shell, logPath, t0, settled, closePending, dots
+Set fso = CreateObject("Scripting.FileSystemObject")
+Set shell = CreateObject("WScript.Shell")
+logPath = fso.BuildPath(shell.ExpandEnvironmentStrings("%APPDATA%"), "takeone\dev.log")
+t0 = Timer
+settled = False
+closePending = False
+dots = "."
+
+Sub Window_OnLoad
+  Dim w, h, cmdLine
+  w = 380 : h = 168
+  On Error Resume Next
+  window.resizeTo w, h
+  window.moveTo (window.screen.availWidth - w) / 2, (window.screen.availHeight - h) / 2
+  cmdLine = oApp.commandLine
+  On Error Goto 0
+  If InStr(LCase(cmdLine), "/selftest") > 0 Then
+    document.getElementById("phase").innerText = "Self-test: closing in a moment"
+    window.setTimeout GetRef("CloseMe"), 1500
+  Else
+    Call Tick()
+  End If
+End Sub
+
+Function LogText()
+  Dim t
+  LogText = ""
+  On Error Resume Next
+  If fso.FileExists(logPath) Then
+    t = fso.OpenTextFile(logPath, 1, False).ReadAll()
+    If Err.Number = 0 Then LogText = t
+    Err.Clear
+  End If
+  On Error Goto 0
+End Function
+
+Sub SetPhase(s)
+  document.getElementById("phase").innerText = s & dots
+End Sub
+
+Sub Fail(reason)
+  If settled Then Exit Sub
+  settled = True
+  document.getElementById("card").className = "bad"
+  document.getElementById("phase").innerText = reason
+  document.getElementById("logline").innerText = "Log: " & logPath
+  document.getElementById("dismiss").value = "Close"
+End Sub
+
+Sub Tick()
+  Dim txt, elapsed
+  If closePending Then Exit Sub
+  txt = LogText()
+  elapsed = Timer - t0
+  If elapsed < 0 Then elapsed = elapsed + 86400
+  dots = String(1 + (Int(elapsed / 2) Mod 3), ".")
+  document.getElementById("wait").innerText = "Waiting " & Int(elapsed) & " s"
+
+  If InStr(txt, "[takeone] loopback api on http://") > 0 Then
+    If Not settled Then
+      settled = True
+      document.getElementById("phase").innerText = "Loading the interface..."
+      document.getElementById("wait").innerText = "Ready in a moment"
+      closePending = True
+      window.setTimeout GetRef("CloseMe"), 1200
+    End If
+  ElseIf InStr(txt, "npm install failed") > 0 Or InStr(txt, "npm ERR!") > 0 Or InStr(txt, "startup failed") > 0 Then
+    Call Fail("Startup failed. See the log for details.")
+  ElseIf settled Then
+    ' already in the failed state: keep the notice open
+  ElseIf elapsed > 240 Then
+    document.getElementById("phase").innerText = "Still working - this is taking longer than usual"
+  ElseIf InStr(txt, "first run: installing dependencies") > 0 Then
+    Call SetPhase("Installing dependencies (first run only)")
+  ElseIf InStr(txt, "starting electron app") > 0 Then
+    Call SetPhase("Launching the app")
+  ElseIf InStr(txt, "build started") > 0 Then
+    Call SetPhase("Building the main process")
+  Else
+    Call SetPhase("Preparing the runtime")
+  End If
+
+  If elapsed > 900 Then window.close()
+  If Not closePending Then window.setTimeout GetRef("Tick"), 500
+End Sub
+
+Sub CloseMe()
+  window.close()
+End Sub
+
+Sub Dismiss()
+  window.close()
+End Sub
+</script>
+</head>
+<body>
+<div id="card">
+  <input type="button" id="dismiss" value="Dismiss" onclick="Dismiss" title="Closes this notice only; startup continues">
+  <h1>TakeOne</h1>
+  <p id="sub">Starting up</p>
+  <div id="phase">Preparing the runtime...</div>
+  <div id="wait">Waiting 0 s</div>
+  <div id="logline" class="foot">Cold start takes about a minute. This notice closes itself.</div>
+</div>
+</body>
+</html>

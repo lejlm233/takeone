@@ -1,0 +1,104 @@
+# 内部 AI 的规则表（P6）：从 TS 常量里搬出来的那部分「策略数据」。
+#
+# 装载与校验：`src/main/agent-rules.ts`（读文件 → `src/shared/agent-rules.ts` 的 zod 形状）
+# 形状与防护底线（不可被这里摘掉的部分）在 `src/shared/agent-rules.ts`。
+# 读不到 / 校不过 = 拒开读写通道并点名原因，绝不回落到「全都允许」。
+#
+# 为什么放这儿：改一条片子能写哪些文件、单次读写多大、一次看多少行，是运维动作不是发版动作；
+# 但「谁能写哪一域」这条不变量仍由代码守（域切分 + 保护名单），不是靠改文本放宽纪律。
+
+version: 1
+
+# 技能工程源码读写通道（read_studio_file / write_studio_file）
+studio_source:
+  # 单份文件读写上限（字节）：一份画面代码 + 词钟表用不完，再多就是在灌无关东西
+  max_bytes: 245760
+  # 缺省读窗行数：给窗但不给整份——真机一条 20 秒片的上下文里，重复整份源码是最大的一笔。
+  # 需要更多就显式传 maxLines / fromLine，别把「默认看得多」当成便宜。
+  read_default_lines: 240
+
+  # 写域名单：按域分组，agent_roles 里点名谁用哪一域
+  domains:
+    picture:
+      - index.html
+      - timeline.js
+      - motion.js
+      # 封面是第二份画面源码（静态一张）：它归画面域，但**只由剪辑动手**——
+      # 封面是设计物，审美口径归美术，落盘纪律仍走「只有剪辑与混音师能写」这条线。
+      - cover.html
+      - cover.js
+    audio:
+      - score.mjs
+      - score.tone.js
+      - audio/narration.json
+    # 导演案（工作室模式 S1）：只有总编（不按角色收窄时）能写；剪辑 / 混音师的写域不变。
+    # 它是阶段产物，不是画面源码：S1 的结论必须落盘，不能只留在聊天里。
+    docs:
+      - treatment.md
+
+    # 只读名单（2026-12-12）：技法库 kit.js 随骨架下发（scaffold.sh 拷进工程），网点 / 抖线 / 纸纹 /
+    # 发光 / 等距投影 / 字幕条这些常用画法都在里面。所有角色都读得到、谁也改不了——
+    # 它是全部片子共用的公共依赖，改它等于改别人正在出的片。
+    # 要用的函数它没有：在画面源码里自己写。名单里的名字与写域撞名或落在保护名单里，整张表拒收。
+    read_only:
+      - kit.js
+
+  # 保护名单（拒写的名字 / 拒写的目录）。build.sh 单独点名：
+  # scaffold.sh 把技能绝对路径注入进去了，改了工程换机即废；out/ 与 qa/ 是产物，写它们等于伪造验收结论。
+  # 这份名单只能加不能减——想摘掉保护项要改代码，不是改这里。
+  denied_names:
+    - build.sh
+    - package.json
+    - preview.js
+  denied_dirs:
+    - out
+    - qa
+    - .showreel-cache
+    - node_modules
+
+# 角色 → 技能工程写域（缺省 = 一个字都不许写）。
+# 读域不收窄：混音师要读 timeline.js 才知道 DUR 与切点，剪辑要读 score.mjs 才知道轨表。
+agent_roles:
+  editor: picture
+  mixer: audio
+
+# 角色子循环的回合预算：default 兜底，按角色覆盖。取值不是纪律——总编的 80 回合与花费闸在代码里，
+# 这张表改不动（zod 也把单角色上限钳在 60，写不进天文数字）。
+# 混音师一次要跑「读时间轴 + 3~6 条配音 + 配乐 + 音效 + 每条探针 + 写 score.mjs」，25 回合装不下。
+sub_role_turns:
+  default: 25
+  per_role:
+    mixer: 45
+
+# 模型单次输出的预算（P6-6 真机实测，run 38a982f7）：8192 时总编想一条消息写完整个画面源码，
+# 撞到输出上限被截断（pi 回 stopReason=length，没有工具调用），旧代码把这种半截收尾当 done 报，
+# 片却一个字没落。现在撞上限 = 读作「没做完」：按 max_resumes 续写（pi 的 finishTurn continue），
+# 续写次数用完仍接不上就如实报错。调大 max_tokens 只是少撞墙，兜底靠续写闸。
+# 推理型端点（如 deepseek-v4.1-flash）会先在推理里把整条片设计完再动笔，正文为空时这一轮直接报错
+# （不走续写闸）。2026-12-12 真机两轮实测：读风格手册出两镜，32768 全花在推理上、一个字没写，
+# 会话记录里那段推理约五万字符才写到九成。上限放到 64000 给设计留余量，费用仍不设上限闸（用户承担）。
+llm_output:
+  max_tokens: 64000
+  max_resumes: 3
+
+# 请求前上下文压缩（P6-7）：pi 不做历史裁剪，工具回执、qa 原文、写盘的那整份 text 每回合都要重发。
+# 真机 run 86682706 一条 20 秒片烧了 163 万 token（15 回合，平均每回合约 11 万），就是这笔账。
+# 压缩只改「发给模型的那一份」：会话文件与 pi 内部 transcript 保持完整，旧内容随时能重读。
+# max_tokens 是估算值（中日韩字符按 1 token、其余按 4 字符 1 token）；keep_recent 是尾部原样保留条数。
+# M20 起设置页可覆盖：模型页填「窗口百分之多少」或绝对上限（按实际模型窗口折算），这里只是没配时的缺省。
+# 缺省 20 万（2026-12-12 从 6 万上调）：主流模型窗口普遍 ≥ 20 万，而风格执行手册与技法库 kit.js
+# 要整份读得下，压得太狠弱模型只能看到半份清单。窗口更小的模型必须在设置页配比例，否则会撞端点上限。
+context_budget:
+  max_tokens: 200000
+  keep_recent: 10
+
+# 价目表（美元 / 每百万 token）：match 是模型 id 前缀，**先命中先用**，所以更具体的排前面。
+# 这里是公开报价的示例值，端点涨价/改名后改这张表即可；设置里的 pricePerMTokens 永远优先。
+# cacheRead = 命中缓存的输入单价（多数端点按输入价的一到五折收）。不填就按 input 价算——
+# 宁可把缓存算贵，也不编一个不存在的折扣。命中率本身来自 usage.cacheRead，与这张表无关。
+# 两处都没配 = 成本记 0，maxRunCostUsd 退化成只按回合拦（宁可少拦，也不编一个价）。
+llm_pricing:
+  - { match: 'deepseek-reasoner', input: 0.55, output: 2.19, cacheRead: 0.14 }
+  - { match: 'deepseek', input: 0.27, output: 1.10, cacheRead: 0.07 }
+  - { match: 'gpt-4o-mini', input: 0.15, output: 0.60, cacheRead: 0.075 }
+  - { match: 'gpt-4o', input: 2.50, output: 10.00, cacheRead: 1.25 }

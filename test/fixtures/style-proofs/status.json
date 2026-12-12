@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "note": "风格手册（FLASH.md v2）的验证状态。每换成 v2 的一张都要在这里登记；flash 两帧对照的结论逐条记在 hits 里（命中的判据编号，对应手册第 0 节）。规范见 resources/lemo-styles/FLASH-SPEC.md 第六节，工具 scripts/style-proof.mjs。",
+  "updated": "2026-12-12",
+  "ratchet": 3,
+  "final": false,
+  "styles": {
+    "bauhaus-shapes": {
+      "reference": "ok",
+      "flash": null
+    },
+    "halftone-dossier": {
+      "reference": "ok",
+      "flash": null
+    },
+    "pictogram-motion": {
+      "reference": "ok",
+      "flash": null
+    }
+  }
+}

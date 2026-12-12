@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">启镜 TakeOne 图标提案 E — 一条过</title>
+  <desc id="desc">TO 共笔字标：一条不断开的带子折成 T 与镜头环 O，环的明暗表示带子的正反面，横笔压过环表示前后穿插。</desc>
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6a3093"/>
+      <stop offset="1" stop-color="#a044ff"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#brand)"/>
+  <path d="M0 28 Q0 0 28 0 H100 Q128 0 128 28 V64 H0 Z" fill="url(#sheen)"/>
+  <circle cx="88" cy="66" r="20" fill="none" stroke="#ffffff" stroke-width="15" stroke-opacity="0.38"/>
+  <path d="M107 72.2 A20 20 0 0 1 69 72.2" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round"/>
+  <rect x="16" y="28" width="58" height="16" rx="8" fill="#ffffff"/>
+  <rect x="37" y="28" width="16" height="70" rx="8" fill="#ffffff"/>
+</svg>

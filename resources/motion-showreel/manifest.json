@@ -1,0 +1,16 @@
+{
+  "name": "motion-showreel",
+  "version": "0.2.0",
+  "category": "Motion Graphics / Code Video",
+  "description": "Make code-rendered motion videos and narrated explainers up to 20 minutes, with MP4 and editable source. Deterministic render(t), beat tools, built-in synthesis and Tone.js; independent music/SFX sources, TTS with recorded timestamps, voice-first mixing, persistent chapter builds and technical acceptance.",
+  "homepage": "https://github.com/ConardLi/garden-skills/tree/main/skills/motion-showreel",
+  "compat": [
+    "claude-code",
+    "claude-ai",
+    "cursor",
+    "codex-cli",
+    "gemini-cli",
+    "opencode"
+  ],
+  "note": "Upstream docs (SKILL.md / README / references) are intentionally not bundled: this copy ships only what the render chain needs (scripts, starter assets, manifest). Style references live in the host app resources/lemo-styles."
+}

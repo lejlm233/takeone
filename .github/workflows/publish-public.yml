@@ -1,0 +1,49 @@
+name: 同步开源公开仓快照
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 同步到公开仓（默认只做预检，不推送）
+        type: boolean
+        required: false
+        default: false
+      reset:
+        description: 重写公开仓历史，重新开单根（首次迁移或历史被污染时才勾）
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+# 公开仓只收白名单文件，且每次同步都是全新单根历史。
+# 本工作流默认只预检；勾上 publish 才会强推覆盖公开仓 main。
+# 公开仓地址放仓库变量，PAT 放 secrets，脚本不把凭据写进历史或日志。
+
+jobs:
+  snapshot:
+    name: 组装并校验公开快照
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 预检（不推送）
+        if: ${{ inputs.publish == false }}
+        run: node scripts/publish-public.mjs --dry-run --out "$RUNNER_TEMP/takeone-public"
+      - name: 强推公开仓
+        if: ${{ inputs.publish == true }}
+        env:
+          PUBLIC_REPO_URL: ${{ vars.PUBLIC_REPO_URL }}
+          PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          PUBLIC_COMMIT_NAME: LUXI
+          PUBLIC_COMMIT_EMAIL: luxi@users.noreply.github.com
+          PUBLIC_COMMIT_SOURCE: ${{ github.sha }}
+          FRESH_FLAG: ${{ inputs.reset && '--fresh' || '' }}
+        run: |
+          node scripts/publish-public.mjs --push --yes --from "$PUBLIC_REPO_URL" \
+            --out "$RUNNER_TEMP/takeone-public" $FRESH_FLAG

@@ -1,0 +1,594 @@
+/* ============================================================
+   设置页「角色」：官网 02 THE CREW 的街机选人卡（客户端版）
+   ------------------------------------------------------------
+   固定深色的「品牌展示台」：立绘是深底透明 WebP，跟着主题反色会把人物洗白，
+   所以与启动页一样用官网 #08080f / #8b5cf6，亮暗主题下观感一致。
+
+   破框：立绘比卡宽得多，hover/选中时会探出内容区、甚至压到左栏上。
+   因此角色页从最外层到 .crew-scroll 一律 overflow: visible（不能有任何
+   overflow:auto/hidden 的祖先），也不产生任何滚动条；高度用 vh 自适应，
+   保证整块内容在窗口内放得下。
+   ============================================================ */
+
+:root {
+  --crew-bg: #08080f;
+  --crew-panel: #10101f;
+  --crew-line: rgba(139, 92, 246, 0.24);
+  --crew-accent: #a78bfa;
+  --crew-cyan: #22d3ee;
+  --crew-text: #e9e9f4;
+  --crew-muted: #9c9cb4;
+  --crew-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+}
+
+.crew-stage {
+  --crew-card-h: clamp(250px, 39vh, 350px);
+  --crew-row-h: calc(var(--crew-card-h) + 62px);
+  /* 角色页不套默认白卡：这块深色展示台自己撑满原内容区。父级是 flex column，
+     所以这里必须 flex:1 + min-height:0，否则面板只占上半截、底下露出主题底色。 */
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  padding: 16px 20px 14px;
+  border: 1px solid var(--crew-line);
+  /* 与设置页其它内容区（rounded-lg = var(--radius)）同源；主题令牌改了这里自动跟 */
+  border-radius: var(--radius);
+  background:
+    radial-gradient(ellipse at 50% -20%, rgba(139, 92, 246, 0.14), transparent 62%), var(--crew-bg);
+  box-shadow: 0 18px 54px -18px rgba(8, 8, 15, 0.85);
+  color: var(--crew-text);
+  font-family: inherit;
+}
+
+.crew-index {
+  margin: 0 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--crew-line);
+  font-family: var(--crew-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--crew-accent);
+}
+
+.crew-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+.crew-head h2 {
+  margin: 0;
+  font-size: clamp(20px, 2.5vh, 26px);
+  font-weight: 800;
+  line-height: 1.24;
+  letter-spacing: 0.01em;
+}
+.crew-head h2 em {
+  font-style: normal;
+  color: var(--crew-accent);
+}
+.crew-lead {
+  max-width: 460px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--crew-muted);
+}
+
+/* 顶部留白专供长高的卡与破框立绘；不设 overflow，立绘可以自由探出去。
+   吃掉面板剩余高度，六张卡始终一屏放完、页面不出现任何滚动条。 */
+.crew-scroll {
+  flex: 1;
+  min-height: 0;
+  margin-top: 2px;
+  padding: clamp(58px, 9vh, 84px) 0 2px;
+}
+
+.crew-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: var(--crew-row-h);
+  gap: 10px;
+}
+
+.crew-card {
+  position: relative;
+  align-self: end;
+  display: block;
+  width: 100%;
+  height: var(--crew-card-h);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--crew-line);
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(22, 22, 44, 0.55), rgba(16, 16, 31, 0.3));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: visible;
+  transition:
+    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+/* 卡底压一层深色渐变，保证姓名/徽章在立绘下摆也读得清。
+   底部压暗由这一层负责（带横向羽化）：立绘放大破框压到左栏时，遮罩不会在卡片
+   边界切成一条竖直硬边，也不会在左栏留下一块矩形暗斑。这一层不带 filter，
+   自己被 mask 羽化不会裁掉任何阴影。
+   真正的「透明度渐隐」在活性层（.crew-gl/.crew-dust）上，见下方说明；
+   静态 img 不能叠 mask（会把 drop-shadow 裁成硬边），靠这层压暗兜底。 */
+.crew-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(8, 8, 15, 0.94) 0%,
+    rgba(8, 8, 15, 0.6) 28%,
+    transparent 58%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+}
+/* 角色色只在选中/悬停时露头：一点点街机选人味，不抢官网的紫 */
+.crew-card::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 12px;
+  right: 12px;
+  height: 2px;
+  background: var(--crew-tone, var(--crew-accent));
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.crew-card:hover,
+.crew-card:focus-visible,
+.crew-card.is-active {
+  height: var(--crew-row-h);
+  /* 客户端卡高按 vh 自适应、上方留白只够 62px 长高，所以上移幅度比官网保守，
+     不把标题压掉；scale 与官网同为选人卡的放大感 */
+  transform: translateY(-6px) scale(1.045);
+  border-color: var(--crew-accent);
+  box-shadow: 0 0 44px -8px rgba(var(--crew-tone-rgb, 139, 92, 246), 0.5);
+  z-index: 5;
+}
+.crew-card.is-active {
+  border-color: var(--crew-tone, var(--crew-accent));
+}
+.crew-card:hover::after,
+.crew-card:focus-visible::after,
+.crew-card.is-active::after {
+  opacity: 0.9;
+}
+.crew-card:focus-visible {
+  outline: 2px solid var(--crew-accent);
+  outline-offset: 3px;
+}
+
+.crew-portrait {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: visible;
+  /* 溢出卡框的立绘不抢 hover：判定只认卡 */
+  pointer-events: none;
+}
+/* 立绘容器：高度跟着卡长，宽度按原图比例（--crew-ar 写在卡上）；hover 抬升放在这一层，
+   JS 视差/呼吸只改内层 .crew-shift，两者互不覆盖（官网同款分层） */
+.crew-live {
+  position: relative;
+  height: 120%;
+  aspect-ratio: var(--crew-ar, 0.56);
+  flex: none;
+  perspective: 1200px;
+  transition: transform 0.25s ease;
+}
+
+.crew-shift {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+  /* 立体阴影统一在这一层出（img 和 .crew-gl 都不许自带 drop-shadow）：
+     CSS 先算完子层各自的 mask（底部渐隐）再套本层 filter，阴影基于
+     渐隐后的 alpha 轮廓生成——底部渐隐到全透明的地方阴影也自然淡出，
+     不会再被 mask 在元素盒内切成一条水平硬边。 */
+  filter: drop-shadow(0 22px 34px rgba(0, 0, 0, 0.6));
+}
+
+.crew-portrait img,
+.crew-gl,
+.crew-dust {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+
+.crew-portrait img {
+  object-fit: contain;
+  /* 立绘上绝不能加 mask-image（mask 会把元素画成硬边盒），也不能自带
+     drop-shadow——阴影统一由 .crew-shift 容器层出，见上面的说明。
+     底部渐隐交给 .crew-card::before（带横向羽化），阴影才画得完整。 */
+  filter: grayscale(0.92) brightness(0.62);
+  transition:
+    opacity 0.35s ease,
+    filter 0.28s ease;
+}
+
+/* WebGL 立绘与光尘：选中后接管原图。叠官网角色卡同款的底部渐隐 mask——
+   立绘源图的底缘是硬切边，选中态主题色灯光一照就会露馅；
+   这条渐隐让人物在抵达卡底前自然淡出（50% 实 → 70% 转折 → 88% 全透明）。
+   这一层不许自带 drop-shadow：mask 会把它裁在元素盒内切出硬边，
+   立体阴影统一由父层 .crew-shift 的 filter 出（阴影在 mask 之后计算，不裁）。 */
+.crew-gl,
+.crew-dust {
+  opacity: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, rgba(0, 0, 0, 0.6) 70%, transparent 88%);
+  mask-image: linear-gradient(to bottom, #000 50%, rgba(0, 0, 0, 0.6) 70%, transparent 88%);
+  transition: opacity 0.35s ease;
+}
+
+.crew-card:hover .crew-live,
+.crew-card:focus-visible .crew-live,
+.crew-card.is-active .crew-live {
+  transform: translateY(-6px) scale(1.02);
+}
+
+/* hover/选中恢复全彩；灰度与亮度可插值，阴影不在这里（.crew-shift 层统一管） */
+.crew-card:hover .crew-portrait img,
+.crew-card:focus-visible .crew-portrait img,
+.crew-card.is-active .crew-portrait img {
+  filter: grayscale(0) brightness(1);
+}
+
+/* data-live 由 crew-live.ts 写：WebGL 纹理就绪才把静态图换成发丝流动层。
+   拿不到 WebGL 时静态彩色图照常，光尘与视差也照常，不会白屏。 */
+.crew-card[data-live='1'] .crew-portrait img {
+  opacity: 0;
+}
+
+.crew-card[data-live='1'] .crew-gl,
+.crew-card:hover .crew-dust,
+.crew-card:focus-visible .crew-dust,
+.crew-card.is-active .crew-dust {
+  opacity: 1;
+}
+
+/* 首尾两张往外侧再探一截：第一张（狐汐）放大时能压到设置左栏上。
+   立绘本身 pointer-events:none，盖住左栏也不影响导航点击。 */
+.crew-grid > .crew-card:first-child:hover .crew-live,
+.crew-grid > .crew-card:first-child:focus-visible .crew-live,
+.crew-grid > .crew-card:first-child.is-active .crew-live {
+  transform: translateY(-6px) translateX(-18px) scale(1.12);
+}
+.crew-grid > .crew-card:last-child:hover .crew-live,
+.crew-grid > .crew-card:last-child:focus-visible .crew-live,
+.crew-grid > .crew-card:last-child.is-active .crew-live {
+  transform: translateY(-6px) translateX(18px) scale(1.12);
+}
+
+.crew-body {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: block;
+  padding: 12px 10px 11px;
+  filter: grayscale(1) brightness(0.72);
+  transition: filter 0.3s ease;
+}
+
+/* 选中时信息卡底部的主题色灯光：从下往上铺开，官网 --tone-rgb 同款 */
+.crew-body::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 160%;
+  background: linear-gradient(
+    to top,
+    rgba(var(--crew-tone-rgb, 139, 92, 246), 0.46),
+    rgba(var(--crew-tone-rgb, 139, 92, 246), 0.14) 42%,
+    transparent 74%
+  );
+  opacity: 0;
+  transition: opacity 0.32s ease;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.crew-card:hover .crew-body,
+.crew-card:focus-visible .crew-body,
+.crew-card.is-active .crew-body {
+  filter: none;
+}
+.crew-card:hover .crew-body::before,
+.crew-card:focus-visible .crew-body::before,
+.crew-card.is-active .crew-body::before {
+  opacity: 1;
+}
+
+.crew-label {
+  display: block;
+  margin-bottom: 4px;
+  font-family: var(--crew-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  color: var(--crew-cyan);
+}
+.crew-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--crew-text);
+}
+.crew-chip {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--crew-accent);
+}
+.crew-chip--mono {
+  border-color: var(--crew-line);
+  font-family: var(--crew-mono);
+  font-size: 9px;
+  color: var(--crew-muted);
+}
+
+/* 未选中：台词与职责折叠；hover / 选中随卡一起长出来 */
+.crew-quote,
+.crew-note {
+  display: block;
+  overflow: hidden;
+  max-height: 0;
+  margin-top: 0;
+  opacity: 0;
+  font-size: 11px;
+  line-height: 1.65;
+  transition:
+    max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease,
+    margin-top 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.crew-quote {
+  color: var(--crew-muted);
+}
+.crew-note {
+  border-left: 2px solid transparent;
+  padding-left: 0;
+  font-size: 10.5px;
+  color: rgba(233, 233, 244, 0.84);
+}
+.crew-card:hover .crew-quote,
+.crew-card:focus-visible .crew-quote,
+.crew-card.is-active .crew-quote,
+.crew-card:hover .crew-note,
+.crew-card:focus-visible .crew-note,
+.crew-card.is-active .crew-note {
+  max-height: 78px;
+  margin-top: 6px;
+  opacity: 1;
+}
+.crew-card:hover .crew-note,
+.crew-card:focus-visible .crew-note,
+.crew-card.is-active .crew-note {
+  border-left-color: var(--crew-tone, var(--crew-accent));
+  padding-left: 8px;
+}
+
+.crew-model {
+  display: block;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(139, 92, 246, 0.28);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--crew-mono);
+  font-size: 9.5px;
+  color: rgba(156, 156, 180, 0.9);
+}
+
+/* ---------- 底部常驻配置 dock：卡组下方的留白就由它填，切卡片不换位置 ----------
+   高度必须锁死：选模型会闪一条「角色分配已保存」，若让内容撑高 dock，上面
+   flex:1 的卡组就会被压矮，dock 看起来「上移一下又弹回」。提示改为绝对定位
+   toast，dock 在引导态 / 配置态 / 有提示时始终是同一个高度。 */
+
+.crew-dock {
+  position: relative;
+  flex: 0 0 auto;
+  height: clamp(118px, 15vh, 146px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  margin-top: 10px;
+  /* 底部多留 12px 给绝对定位的保存提示，别让它贴到下拉框右下角 */
+  padding: 8px 16px 20px;
+  border: 1px solid var(--crew-line);
+  border-radius: calc(var(--radius) - 4px);
+  background: linear-gradient(180deg, rgba(24, 24, 50, 0.72), rgba(10, 10, 22, 0.92));
+  box-shadow: inset 0 1px 0 rgba(167, 139, 250, 0.12);
+  /* clip 只裁视觉、不生成滚动容器，也不会像 hidden 那样建立滚动上下文 */
+  overflow: clip;
+}
+.crew-dock-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+.crew-dock-kicker {
+  font-family: var(--crew-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  color: var(--crew-cyan);
+}
+.crew-dock-title {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.crew-dock-persona {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--crew-muted);
+}
+.crew-dock-close {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--crew-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--crew-muted);
+  cursor: pointer;
+}
+.crew-dock-close:hover {
+  border-color: var(--crew-accent);
+  color: var(--crew-text);
+}
+.crew-dock-idle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--crew-muted);
+}
+
+.crew-config-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+.crew-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.crew-field > span {
+  font-family: var(--crew-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--crew-muted);
+}
+.crew-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  border-radius: 4px;
+  outline: none;
+  background: #12122a;
+  color: var(--crew-text);
+  font-size: 12px;
+  font-family: inherit;
+}
+.crew-field select:focus {
+  border-color: var(--crew-accent);
+}
+.crew-field option {
+  background: #12122a;
+  color: var(--crew-text);
+}
+/* 保存 / 报错提示浮在 dock 内、不进文档流，绝不参与高度计算 */
+.crew-dock-toast {
+  position: absolute;
+  right: 16px;
+  bottom: 6px;
+  z-index: 2;
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--crew-cyan);
+  pointer-events: none;
+}
+
+@container (max-width: 720px) {
+  .crew-head h2 {
+    font-size: 19px;
+  }
+  .crew-lead {
+    font-size: 10.5px;
+  }
+  .crew-label,
+  .crew-model {
+    font-size: 9px;
+  }
+  .crew-name {
+    font-size: 12px;
+  }
+  .crew-quote,
+  .crew-note {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crew-card,
+  .crew-card *,
+  .crew-card::before,
+  .crew-card::after,
+  .crew-body::before {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+  /* 减少动态效果时 crew-live.ts 整个不挂载：光尘与视差一律收掉，只留静态彩色卡 */
+  .crew-gl,
+  .crew-dust {
+    display: none;
+  }
+}

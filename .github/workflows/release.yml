@@ -1,0 +1,128 @@
+name: 三平台发版构建
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+# electron-builder --publish always 需要写 Releases 的权限（GitHub 默认只读）
+permissions:
+  contents: write
+
+# 三平台必须各在自己的系统上构建：Windows / Linux 可在一台机器上凑齐，
+# macOS 的代码签名与公证只能在 macOS 上执行（electron-builder 官方标注无法绕过）。
+# 仓库若托管在 CNB，需要把这份工作流放到有 macOS runner 的托管平台（如 GitHub）运行。
+
+jobs:
+  windows:
+    name: Windows 安装包
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # CI 的 npm 会在技能 node_modules 里造一个指向仓库根的 takeone 自链接，
+      # 7-Zip 顺着它扫出无限嵌套路径而失败；它不是真依赖，打包前直接清掉。
+      - name: 清理技能 node_modules 自链接
+        shell: bash
+        run: rm -rf resources/motion-showreel/scripts/node_modules/takeone
+      - name: 构建 NSIS 安装包并发布到 Releases
+        run: npx electron-builder --win --publish always
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: takeone-windows
+          path: |
+            dist/*.exe
+          if-no-files-found: error
+
+  linux:
+    name: Linux 安装包
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: 安装 Linux 打包工具链
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libopenjp2-tools
+      - run: npm ci
+      - run: npm run build
+      # CI 的 npm 会在技能 node_modules 里造一个指向仓库根的 takeone 自链接，
+      # 7-Zip 顺着它扫出无限嵌套路径而失败；它不是真依赖，打包前直接清掉。
+      - name: 清理技能 node_modules 自链接
+        shell: bash
+        run: rm -rf resources/motion-showreel/scripts/node_modules/takeone
+      - name: 构建 AppImage 与 deb 并发布到 Releases
+        run: npx electron-builder --linux --publish always
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: takeone-linux
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+
+  macos:
+    name: macOS 安装包
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # CI 的 npm 会在技能 node_modules 里造一个指向仓库根的 takeone 自链接，
+      # 7-Zip 顺着它扫出无限嵌套路径而失败；它不是真依赖，打包前直接清掉。
+      - name: 清理技能 node_modules 自链接
+        shell: bash
+        run: rm -rf resources/motion-showreel/scripts/node_modules/takeone
+      - name: 检查签名与公证凭据
+        id: creds
+        env:
+          MAC_CERT: ${{ secrets.MAC_CSC_LINK }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$MAC_CERT" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+            echo "未配齐签名与公证凭据，本次只打未签名包，不可对外分发。"
+          fi
+      - name: 构建签名并公证的 dmg 并发布到 Releases
+        if: steps.creds.outputs.sign == 'true'
+        run: npx electron-builder --mac --config.mac.notarize=true --publish always
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: 构建未签名包并发布到 Releases
+        if: steps.creds.outputs.sign != 'true'
+        run: npx electron-builder --mac --publish always
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: takeone-macos
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error

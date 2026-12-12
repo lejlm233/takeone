@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>cover</title>
+<style>
+  /* 封面页：只有一张画布。不要在这里加 DOM 排版——预览桥、抓帧与出图都只认 canvas。 */
+  /* 自托管字体要和 index.html 声明同一份（封面与成片共用一张脸），例如：
+     @font-face { font-family: "Display"; src: url(fonts/Display.woff2) format("woff2"); font-weight: 800; } */
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module" src="./cover.js"></script>
+</body>
+</html>

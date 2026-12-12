@@ -1,0 +1,114 @@
+# 内置风格卡索引
+
+可选风格共 99 张，目录名即 slug；用 read_ref 读 styles/<slug>/FLASH.md 拿实现手册（照它做，是实现权威），STYLE.md 只作气质参考，style.json 是元数据。
+styles/ 里另有 1 张 `my-style`（上游 `_template`）：那是自建风格的克隆模板，**不进可选清单与 catalog**，定调时不要挑它。
+
+**默认先看 `CORE.json` 的 28 张精选**（按「弱模型只靠 Canvas 2D 基本图元就做得像 + 题材通用」从 99 张里挑出）：
+
+- 科普讲解：bauhaus-shapes / pictogram-motion / whiteboard / hardcore-info / blueprint / assembly-line-diagram / stick-explainer / sketchnote / flat-space-explainer / marker-paper / ipad-sketch
+- 系统、流程与数据：iso-infographic / dataviz / transit-map / circuit-board / oscilloscope-math / spreadsheet
+- 品牌与观点：swiss-motion / dark-keynote / text-flash-cuts / pop-art / silkscreen-poster / halftone-dossier
+- 文化、节日与故事：papercut-red / ink-wash / paper-lantern / paper-popup / game-show
+
+只有用户明确要更冷门或更具体的质感时，才从下面全量清单里找。
+
+- archive-lighttable | 档案看片台 | 仪器实证 | Instruments & Evidence
+- art-deco | 装饰艺术 | 平面排版 | Graphic & Type
+- ascii-crt | CRT 字符终端 | 胶片录像 | Film & Tape
+- assembly-line-diagram | 流水线图解 | 线稿图解 | Line Diagrams
+- backrooms | 后室录像带 | 胶片录像 | Film & Tape
+- bauhaus-shapes | 包豪斯几何 | 平面排版 | Graphic & Type
+- blueprint | 工程蓝图 | 线稿图解 | Line Diagrams
+- brick-toy | 积木玩具 | 立体微缩 | 3D & Miniature
+- briefing-board | 工程简报板 | 仪器实证 | Instruments & Evidence
+- caption-news | 字幕新闻 | 剪辑纪实 | Edit & Documentary
+- cel-anime-80s | 80 年代赛璐璐动画 | 卡通动画 | Cartoons
+- chalkboard | 黑板粉笔 | 速写板书 | Sketch & Board
+- circuit-board | 电路板 | 发光线条 | Light & Lines
+- city-symphony | 城市交响曲 | 剪辑纪实 | Edit & Documentary
+- colored-pencil | 彩铅科普插画 | 绘画插画 | Painting & Illustration
+- comic-history | 搞笑历史卡通 | 卡通动画 | Cartoons
+- countdown | 实时倒计时分屏 | 剪辑纪实 | Edit & Documentary
+- crayon-book | 蜡笔儿童绘本 | 绘画插画 | Painting & Illustration
+- crayon-world | 蜡笔立体世界 | 立体微缩 | 3D & Miniature
+- dark-documentary | 雷达扫描纪录片 | 仪器实证 | Instruments & Evidence
+- dark-keynote | 暗色科技发布 | 屏幕界面 | Screens & Interfaces
+- data-physical | 数据实物化 | 数据地图 | Data & Maps
+- dataviz | 数据叙事 | 数据地图 | Data & Maps
+- desktop-flythrough | 桌面卡片穿梭 | 屏幕界面 | Screens & Interfaces
+- double-exposure | 双重曝光 | 胶片录像 | Film & Tape
+- engraving | 铜版画 | 印刷版画 | Print & Printmaking
+- firefly-pointillism | 萤火光点 | 发光线条 | Light & Lines
+- flat-space-explainer | 扁平尺度漫游 | 平面排版 | Graphic & Type
+- flow-field | 流场风线 | 发光线条 | Light & Lines
+- game-show | 节奏综艺 | 电子游戏 | Games
+- gilded-illumination | 金箔彩绘 | 传统工艺 | Traditional Crafts
+- glass-product | 玻璃质感产品 | 立体微缩 | 3D & Miniature
+- halftone-dossier | 网点档案 | 印刷版画 | Print & Printmaking
+- hardcore-info | 线稿剖面图解 | 线稿图解 | Line Diagrams
+- hd-2d | 2.5D 像素 | 电子游戏 | Games
+- hologram-hud | 科幻全息界面 | 屏幕界面 | Screens & Interfaces
+- impasto | 油画厚涂 | 绘画插画 | Painting & Illustration
+- ink-wash | 中国水墨 | 传统工艺 | Traditional Crafts
+- instruction-manual | 说明书插画 | 线稿图解 | Line Diagrams
+- ipad-sketch | 平板速写讲解 | 速写板书 | Sketch & Board
+- iso-infographic | 等距信息图 | 线稿图解 | Line Diagrams
+- isometric-picture-book | 等距小人场景 | 立体微缩 | 3D & Miniature
+- kino-montage | 构成主义蒙太奇 | 剪辑纪实 | Edit & Documentary
+- lidar-survey | 点云测绘 | 仪器实证 | Instruments & Evidence
+- living-screencast | 像素小人录屏 | 屏幕界面 | Screens & Interfaces
+- lowpoly-island | 低多边形等距 | 立体微缩 | 3D & Miniature
+- manga-panels | 黑白漫画分格 | 卡通动画 | Cartoons
+- map-explainer | 立体地图解说 | 数据地图 | Data & Maps
+- marker-paper | 马克笔白纸速写 | 速写板书 | Sketch & Board
+- memphis-diorama | 孟菲斯微缩景观 | 立体微缩 | 3D & Miniature
+- microgame | 微游戏快闪 | 电子游戏 | Games
+- microscope | 显微镜下 | 仪器实证 | Instruments & Evidence
+- midcentury-toon | 50s 扁平卡通 | 卡通动画 | Cartoons
+- my-style | 我的风格 | 平面排版 | Graphic & Type
+- neon-tubes | 霓虹灯管 | 发光线条 | Light & Lines
+- news-package | 电视新闻包装 | 剪辑纪实 | Edit & Documentary
+- newsreel | 1920s 新闻影片 | 剪辑纪实 | Edit & Documentary
+- one-bit-dither | 1-bit 点阵 | 屏幕界面 | Screens & Interfaces
+- one-line | 一笔画 | 速写板书 | Sketch & Board
+- oscilloscope-math | 示波器数学 | 发光线条 | Light & Lines
+- paper-lantern | 纸雕灯影 | 传统工艺 | Traditional Crafts
+- paper-popup | 纸片立体书 | 立体微缩 | 3D & Miniature
+- papercut-red | 红色窗花剪纸 | 传统工艺 | Traditional Crafts
+- pen-plotter | 笔式绘图仪 | 线稿图解 | Line Diagrams
+- pictogram-motion | 象形运动图形 | 平面排版 | Graphic & Type
+- pip-simulation | 小人模拟实验 | 数据地图 | Data & Maps
+- pixel-rpg | 16-bit 像素 RPG | 电子游戏 | Games
+- pop-art | 波普艺术 | 印刷版画 | Print & Printmaking
+- precise-mechanism | 分色机械图解 | 线稿图解 | Line Diagrams
+- printed-long-take | 刮版画长镜头 | 印刷版画 | Print & Printmaking
+- risograph | 孔版印刷 | 印刷版画 | Print & Printmaking
+- rubber-hose | 1930s 橡皮管卡通 | 卡通动画 | Cartoons
+- satellite-briefing | 卫星简报 | 仪器实证 | Instruments & Evidence
+- scifi-toon | 科幻情景喜剧卡通 | 卡通动画 | Cartoons
+- scratch-film | 胶片直刻 | 胶片录像 | Film & Tape
+- security-xray | 安检 X 光 | 仪器实证 | Instruments & Evidence
+- shadow-puppet | 皮影戏 | 传统工艺 | Traditional Crafts
+- silent-film | 1920s 默片 | 胶片录像 | Film & Tape
+- silhouette-rhythm | 剪影律动 | 平面排版 | Graphic & Type
+- silkscreen-poster | 丝印旅行海报 | 印刷版画 | Print & Printmaking
+- sketchnote | 视觉笔记 | 速写板书 | Sketch & Board
+- spreadsheet | 表格动画 | 屏幕界面 | Screens & Interfaces
+- spy-titles | 60s 间谍片头 | 平面排版 | Graphic & Type
+- stained-glass | 彩色玻璃窗 | 传统工艺 | Traditional Crafts
+- stick-explainer | 火柴人讲解 | 速写板书 | Sketch & Board
+- swiss-motion | 瑞士动态排版 | 平面排版 | Graphic & Type
+- teardown | 产品拆解 | 线稿图解 | Line Diagrams
+- telestrator | 体育战术板 | 剪辑纪实 | Edit & Documentary
+- text-flash-cuts | 文字闪切 | 平面排版 | Graphic & Type
+- thermal-camera | 热成像 | 仪器实证 | Instruments & Evidence
+- tilt-shift | 移轴微缩 | 立体微缩 | 3D & Miniature
+- transit-map | 地铁线路图 | 数据地图 | Data & Maps
+- ukiyoe | 浮世绘 | 传统工艺 | Traditional Crafts
+- urban-sketch | 钢笔淡彩 | 绘画插画 | Painting & Illustration
+- vintage-collage | 复古版画拼贴 | 印刷版画 | Print & Printmaking
+- visual-investigation | 视觉调查 | 剪辑纪实 | Edit & Documentary
+- watercolor | 水彩笔刷 | 绘画插画 | Painting & Illustration
+- white-model | 白模投影 | 数据地图 | Data & Maps
+- whiteboard | 白板讲解 | 速写板书 | Sketch & Board
+- woodcut | 木刻版画 | 印刷版画 | Print & Printmaking

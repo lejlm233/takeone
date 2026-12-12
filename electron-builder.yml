@@ -1,0 +1,78 @@
+appId: com.takeone.app
+productName: takeone
+directories:
+  buildResources: build
+files:
+  # 一旦出现正向规则，electron-builder 就不补默认 **/*：构建产物与随包资源必须显式列入
+  - 'out/**'
+  - 'resources/**'
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  # 渲染链要 spawn 技能根下的 playwright/cli.js：嵌套 node_modules 必须显式留下，
+  # 否则干净机器打包时会被默认忽略规则丢掉，用户点「下载浏览器」也没有 CLI 可调。
+  - 'resources/motion-showreel/scripts/node_modules/**'
+  # CI 上 npm 可能在技能 node_modules 里造出指向仓库根的自链接 takeone，
+  # 7-Zip 会顺着它扫出无限嵌套路径（路径过长直接失败），必须排除
+  - '!**/node_modules/takeone/**'
+asarUnpack:
+  - 'resources/**'
+win:
+  executableName: takeone
+  # 正式分发要代码签名：CI 注入 WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD（证书 base64 与密码），
+  # 也可用通用的 CSC_LINK / CSC_KEY_PASSWORD。没凭据时打未签名包，不会中断构建，
+  # 但用户会看到 SmartScreen 的「未知发布者」提示。
+nsis:
+  artifactName: ${name}-${version}-setup.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+mac:
+  # 两个架构都出，覆盖 Intel 与 Apple Silicon。electron-builder 26 不接受 mac.arch，
+  # 架构只能在每个 target 里逐项写；改动后跑 npm test，守卫会调打包器 schema 校验。
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+    - target: zip
+      arch:
+        - x64
+        - arm64
+  # Apple 公证要求 hardened runtime；entitlements.mac.plist 里已带 JIT 三项。
+  hardenedRuntime: true
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    - NSCameraUsageDescription: Application requests access to the device's camera.
+    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
+    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
+    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+  # 本地与无凭据 CI 保持 false，避免公证失败打断普通构建。正式发版由 CI 用
+  # --config.mac.notarize=true 打开，并注入 CSC_LINK / CSC_KEY_PASSWORD（Developer ID 证书）
+  # 与 APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID（公证）。
+  # 签名与公证只能在 macOS 上执行，Windows / Linux 构建机做不到。
+  notarize: false
+dmg:
+  # x64 与 arm64 两份 dmg 必须带 arch，否则同名互相覆盖
+  artifactName: ${name}-${version}-${arch}.${ext}
+linux:
+  target:
+    - AppImage
+    - deb
+  # snap 依赖 snapcraft / multipass，容器里最容易失败；需要时单独在 Ubuntu 主机上打。
+  # deb 上架若要求 Maintainer 带邮箱，再改成 Name <email> 格式。
+  maintainer: LUXI
+  category: Utility
+appImage:
+  artifactName: ${name}-${version}.${ext}
+npmRebuild: false
+# GitHub Releases：tag 构建由 CI 用 --publish always 上传安装包，坐标写真实仓库。
+# 这里是「发布产物」通道，不是 electron-updater 自动更新——应用仍不会自己下载安装。
+publish:
+  - provider: github
+    owner: lejlm233
+    repo: takeone
+    releaseType: release

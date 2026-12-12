@@ -1,0 +1,887 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Anton（SIL OFL 1.1，与官网 fonts/anton-latin.woff2 同一份）：只服务展示型英文/数字，
+ * 打包进 bundle，file:// 安全；中文无字形一律回退 body 字体。 */
+@font-face {
+  font-family: 'Anton';
+  src: url('./fonts/anton-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 主题令牌不在 CSS 里定义：唯一权威来源是 src/renderer/src/theme/themes.ts（纯数据注册表），
+ * 由 ThemeProvider 在运行时注入 documentElement 的 CSS 变量（--background / --primary /
+ * --primary-grad 等），亮/暗是每个主题各自的两套令牌。切换主题 = 换注入的变量集合。
+ * main.tsx 会在 React 挂载前同步预注入默认主题，防止首帧闪白。
+ * 组件层零写死颜色：只用 tailwind 语义色与 var(--primary-grad) 等令牌引用。
+ */
+
+/* 灵感库入口的旋转描边要动画 conic 的起始角；@property 放顶层，别塞进 @layer */
+@property --ic-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  /* 全局禁文字拖选（拖鼠标文字变蓝的那种）：这是工具界面不是文档，随手一划全是选区很碍事；
+   * 输入框 / 文本域 / 会话输入（contentEditable）例外，里面的内容照常可选中复制。
+   * 个别将来真需要选中正文的地方（如会话记录），在组件上用 select-text 局部放开。 */
+  html,
+  body,
+  #root {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input,
+  textarea,
+  select,
+  [contenteditable='true'],
+  [contenteditable=''] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family:
+      'Segoe UI',
+      'PingFang SC',
+      'Microsoft YaHei',
+      system-ui,
+      -apple-system,
+      sans-serif;
+    overflow: hidden;
+    /* 主题切换时颜色瞬变不做动画：变量集合整体替换，动画会把“切了主题”延迟成糊一段 */
+  }
+  /* 按压反馈：只碰 transform，合成器线程 */
+  button:not(:disabled):active {
+    transform: scale(0.98);
+  }
+  /* 应用背景层：唯一来源是 theme/backgrounds.ts 注册表注入的 --app-bg（亮暗各一套，全令牌色）。
+   * 默认「默认氛围」复刻旧暗色双光斑；亮色默认 none 保持干净。
+   * 伪元素 fixed 铺满、pointer-events 穿透，只叠氛围不挡交互 */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image: var(--app-bg, none);
+  }
+  .dark body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  /* 设置页覆盖层：来源页留在下面不卸载（编辑器播放头、首页草稿都还在）。
+   * 背景必须不透明，否则编辑器内容会从设置页的空隙透出来；--app-bg 复刻主题氛围光，
+   * 换主题 / 换背景时跟随同一批令牌，不写死颜色。 */
+  .page-overlay {
+    background-color: hsl(var(--background));
+    background-image: var(--app-bg, none);
+  }
+  /* 统一滚动条：细圆角、主题令牌色（Windows 系统默认灰条太重太宽） */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--border));
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.45);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@layer components {
+  /* 展示字型：时间码 / 画幅比例 / 片长秒数 / 版本号 / 空状态大字等英文数字层；
+   * 中文无字形自动回退。调用点别叠 font-mono / font-medium（utilities 层会盖掉族与字重） */
+  .font-display {
+    font-family: 'Anton', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+  }
+
+  /* 玻璃卡：半透明底 + blur + 渐变细描边（双层背景描边技巧，全令牌色）。
+   * hover 走边缘发光，且必须是卡内光（inset）：卡片在界面里常常贴着滚动容器或窗口的
+   * 上沿 / 下沿，外发光会被祖先的 overflow 硬切一刀（贴顶的卡上沿平、贴底的卡下沿平）。
+   * 卡内光画在 border box 里，任何容器都裁不到；也不做 scale 放大——卡底有 backdrop-filter，
+   * 放大会让背后的背景重新采样，半透明边缘发虚、过渡中抖一下 */
+  .card-glass {
+    position: relative;
+    border: 1px solid transparent;
+    /* 底色只留一层真半透明卡色：不透明度滑块透出的必须是页面本身。
+     * 旧的双层背景描边技巧（渐变打 border-box）在半透明底色下会整块透进卡内，
+     * 看起来像「颜色被调浅」，而不是透出背景 */
+    background: hsl(var(--card) / var(--card-alpha, 0.7));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    /* 内发光过渡基线：与 hover 同结构、全透明，换主色时才能逐层平滑过渡（none 不可插值） */
+    box-shadow:
+      inset 0 0 0 0 hsl(var(--primary) / 0),
+      inset 0 0 18px -3px hsl(var(--primary) / 0);
+    transition: box-shadow 220ms ease;
+  }
+  /* 渐变细描边：border-image 不跟随圆角，改用遮罩环只留 1px 边 */
+  .card-glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(135deg, hsl(var(--primary) / 0.08), hsl(var(--primary) / 0.28));
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+  /* 滑杆：原生轨道太素，重绘成 4px 细轨 + 左段进度填充 + 令牌色圆钮。
+   * 填充比例由调用方内联 --range-fill 传入（渐变不能嵌进色标，所以用主色实色） */
+  .range-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 16px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .range-slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: linear-gradient(
+      to right,
+      hsl(var(--primary)) 0 var(--range-fill, 0%),
+      hsl(var(--muted-foreground) / 0.18) var(--range-fill, 0%) 100%
+    );
+  }
+  .range-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -4px;
+    border: 2px solid hsl(var(--primary));
+    border-radius: 9999px;
+    background: hsl(var(--card));
+    box-shadow: 0 1px 3px hsl(var(--foreground) / 0.2);
+    transition: transform 120ms ease;
+  }
+  .range-slider:hover::-webkit-slider-thumb {
+    transform: scale(1.15);
+  }
+  .range-slider:active::-webkit-slider-thumb {
+    transform: scale(0.95);
+  }
+  .range-slider:focus-visible {
+    outline: none;
+  }
+  .range-slider:focus-visible::-webkit-slider-thumb {
+    box-shadow:
+      0 0 0 3px hsl(var(--ring) / 0.35),
+      0 1px 3px hsl(var(--foreground) / 0.2);
+  }
+  .range-slider:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .range-slider:disabled::-webkit-slider-thumb {
+    transform: none;
+  }
+  .card-glass::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 1px solid hsl(var(--primary) / 0.45);
+    opacity: 0;
+    transition: opacity 220ms ease;
+    pointer-events: none;
+  }
+  /* 边缘发光：贴边 1px 亮环把卡沿描亮，再向内晕开一层主色光；
+   * 全部 inset，光不会溢出卡外，贴窗沿或滚动容器边缘也不会被裁 */
+  .card-glass:hover {
+    box-shadow:
+      inset 0 0 0 1px hsl(var(--primary) / 0.35),
+      inset 0 0 18px -3px hsl(var(--primary) / 0.45);
+  }
+  .card-glass:hover::after {
+    opacity: 1;
+  }
+  /* 减少动态效果（设置页开关，默认关）：hover 的卡内光与 1px 亮环整层撤掉，
+   * 静态的渐变细描边（::before）留着，面板边界不会糊成一团。
+   * 属性挂在 documentElement 上，切开关不用重排任何组件树 */
+  html[data-reduce-motion='true'] .card-glass:hover {
+    box-shadow: none;
+  }
+  html[data-reduce-motion='true'] .card-glass:hover::after {
+    opacity: 0;
+  }
+
+  /* 黑金推广卡（token plan 位）：品牌卡自带配色，不随主题换——黑金高级感只在深底上成立，
+   * 亮色主题下它也是一张「会员黑卡」。金色阶写死（hsl 三元组挂卡上供子元素继承），
+   * 圆角 / 层级跟主题走。hover 沿用 app 的卡内发光语言（全 inset，贴边不会被裁） */
+  .promo-gold {
+    --gold: 40 47% 60%; /* #C9A96A 低饱和金 */
+    --gold-bright: 42 64% 77%; /* #E8D5A3 亮金 */
+    position: relative;
+    overflow: hidden;
+    border: 1px solid hsl(var(--gold) / 0.32);
+    background:
+      radial-gradient(130% 100% at 88% -12%, hsl(var(--gold) / 0.14), transparent 55%),
+      linear-gradient(152deg, #191510 0%, #0c0a07 52%, #050505 100%);
+    box-shadow:
+      inset 0 0 0 0 hsl(var(--gold) / 0),
+      inset 0 0 18px -3px hsl(var(--gold) / 0);
+    transition: box-shadow 220ms ease;
+  }
+  .promo-gold:hover {
+    box-shadow:
+      inset 0 0 0 1px hsl(var(--gold) / 0.38),
+      inset 0 0 18px -3px hsl(var(--gold) / 0.38);
+  }
+  /* 开场一次的金光扫过：从左划到右停在场外（both 驻留），单发不循环不闪 */
+  .promo-gold-sweep {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .promo-gold-sweep::before {
+    content: '';
+    position: absolute;
+    top: -55%;
+    bottom: -55%;
+    left: 0;
+    width: 36%;
+    background: linear-gradient(
+      104deg,
+      transparent 0%,
+      hsl(var(--gold) / 0.09) 42%,
+      hsl(var(--gold-bright) / 0.15) 55%,
+      transparent 100%
+    );
+    transform: translateX(-150%) skewX(-18deg);
+    animation: promo-gold-sweep 2.6s cubic-bezier(0.4, 0, 0.2, 1) 0.5s 1 both;
+  }
+  @keyframes promo-gold-sweep {
+    to {
+      transform: translateX(390%) skewX(-18deg);
+    }
+  }
+  .promo-gold-kicker {
+    font-size: 9px;
+    line-height: 1.4;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: hsl(var(--gold) / 0.72);
+  }
+  /* 标题金渐变字：Electron 恒为 Chromium，clip:text 必生效；color 留作降级回退 */
+  .promo-gold-title {
+    color: hsl(var(--gold-bright));
+    background: linear-gradient(
+      100deg,
+      hsl(var(--gold) / 0.85) 15%,
+      hsl(var(--gold-bright)) 50%,
+      hsl(var(--gold) / 0.85) 85%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .promo-gold-iconbox {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: hsl(var(--gold-bright));
+    border: 1px solid hsl(var(--gold) / 0.3);
+    background: hsl(var(--gold) / 0.08);
+  }
+  .promo-gold-item {
+    border: 1px solid hsl(var(--gold) / 0.16);
+    background: hsl(43 32% 10% / 0.55);
+    transition:
+      border-color 180ms ease,
+      background-color 180ms ease,
+      box-shadow 180ms ease;
+  }
+  .promo-gold-item:hover {
+    border-color: hsl(var(--gold) / 0.5);
+    background: hsl(43 36% 14% / 0.8);
+    box-shadow: inset 0 0 12px -2px hsl(var(--gold) / 0.28);
+  }
+  .promo-gold-item-title {
+    color: hsl(43 42% 88%);
+  }
+  .promo-gold-item-desc {
+    color: hsl(43 18% 64%);
+  }
+  .promo-gold-refresh {
+    color: hsl(var(--gold) / 0.65);
+    transition: color 180ms ease;
+  }
+  .promo-gold-refresh:hover {
+    color: hsl(var(--gold-bright));
+  }
+  .promo-gold-arrow {
+    color: hsl(var(--gold) / 0.55);
+    transition: color 180ms ease;
+  }
+  .promo-gold-item:hover .promo-gold-arrow {
+    color: hsl(var(--gold-bright));
+  }
+  /* 减少动效：扫光直接不出，hover 金光撤掉；静态金描边与底色留着，卡面边界不糊 */
+  html[data-reduce-motion='true'] .promo-gold:hover {
+    box-shadow: none;
+  }
+  html[data-reduce-motion='true'] .promo-gold-sweep::before {
+    animation: none;
+  }
+
+  /* 渐变按钮基底：bg 用令牌渐变（数据注入），文字一律白；
+   * hover 高光走叠层位移（合成器线程），不再 filter:brightness */
+  .btn-grad-primary,
+  .btn-grad-secondary {
+    position: relative;
+    overflow: hidden;
+    color: #fff;
+  }
+  .btn-grad-primary {
+    background-image: var(--primary-grad);
+  }
+  .btn-grad-secondary {
+    background-image: var(--secondary-grad);
+  }
+  .btn-grad-primary::after,
+  .btn-grad-secondary::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      105deg,
+      transparent 20%,
+      hsl(var(--primary-foreground) / 0.22) 50%,
+      transparent 80%
+    );
+    transform: translateX(-100%);
+    transition: transform 450ms ease;
+    pointer-events: none;
+  }
+  .btn-grad-primary:hover::after,
+  .btn-grad-secondary:hover::after {
+    transform: translateX(100%);
+  }
+
+  /* 灵感库入口：重要入口，做成常亮的动态按钮——
+   * 渐变底走主题令牌，金阶自带（promo 那一档，不随主题换）；
+   * 旋转描边只留 1px、周期扫光、呼吸光晕、灯泡轻摆加一点火星。
+   * 减少动效时全部停下，静态渐变与描边留住，入口照样看得出。 */
+  .inspiration-cta {
+    --ic-gold: 40 47% 60%;
+    --ic-gold-bright: 42 64% 77%;
+    --ic-glow: 0.55;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    color: #fff;
+    border: 0;
+    background-color: hsl(var(--primary) / 0.85);
+    background-image: var(--primary-grad);
+    box-shadow:
+      0 0 0 1px hsl(var(--ic-gold) / 0.35),
+      0 0 16px -5px hsl(var(--primary) / var(--ic-glow));
+    animation: inspiration-breathe 3.2s ease-in-out infinite;
+    transition: transform 180ms ease;
+  }
+  .inspiration-cta:hover {
+    --ic-glow: 0.95;
+    transform: translateY(-1px) scale(1.04);
+  }
+  .inspiration-cta:active {
+    transform: translateY(0) scale(0.98);
+  }
+  /* 描边：conic 的一小段亮弧绕着边框跑，遮罩把内部掏空只剩 1px */
+  .inspiration-cta::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--ic-angle),
+      transparent 0deg,
+      hsl(var(--ic-gold-bright) / 0.95) 65deg,
+      transparent 145deg,
+      transparent 360deg
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    animation: inspiration-ring 3.6s linear infinite;
+    pointer-events: none;
+  }
+  /* 扫光：静默大半周期，再快速划过一次，别一直晃眼 */
+  .inspiration-cta::after {
+    content: '';
+    position: absolute;
+    inset: -60% -35%;
+    z-index: 2;
+    background: linear-gradient(105deg, transparent 42%, hsl(0 0% 100% / 0.3) 50%, transparent 58%);
+    animation: inspiration-sheen 4.2s ease-in-out infinite;
+    pointer-events: none;
+  }
+  .inspiration-cta > * {
+    position: relative;
+    z-index: 3;
+  }
+  .inspiration-cta svg {
+    animation: inspiration-bulb 2.4s ease-in-out infinite;
+  }
+  .inspiration-cta-spark {
+    position: absolute;
+    top: 1px;
+    right: 5px;
+    z-index: 4;
+    width: 4px;
+    height: 4px;
+    border-radius: 999px;
+    background: hsl(var(--ic-gold-bright));
+    box-shadow: 0 0 6px 2px hsl(var(--ic-gold) / 0.65);
+    animation: inspiration-spark 2.1s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes inspiration-ring {
+    to {
+      --ic-angle: 360deg;
+    }
+  }
+  @keyframes inspiration-breathe {
+    0%,
+    100% {
+      box-shadow:
+        0 0 0 1px hsl(var(--ic-gold) / 0.3),
+        0 0 14px -5px hsl(var(--primary) / var(--ic-glow));
+    }
+    50% {
+      box-shadow:
+        0 0 0 1px hsl(var(--ic-gold) / 0.6),
+        0 0 28px -2px hsl(var(--primary) / var(--ic-glow));
+    }
+  }
+  @keyframes inspiration-sheen {
+    0%,
+    52% {
+      transform: translateX(-120%) skewX(-18deg);
+    }
+    86%,
+    100% {
+      transform: translateX(240%) skewX(-18deg);
+    }
+  }
+  @keyframes inspiration-bulb {
+    0%,
+    100% {
+      transform: rotate(-7deg) scale(1);
+      filter: drop-shadow(0 0 0 hsl(var(--ic-gold) / 0));
+    }
+    50% {
+      transform: rotate(7deg) scale(1.14);
+      filter: drop-shadow(0 0 4px hsl(var(--ic-gold-bright) / 0.85));
+    }
+  }
+  @keyframes inspiration-spark {
+    0%,
+    100% {
+      transform: translate(0, 0) scale(0.6);
+      opacity: 0.45;
+    }
+    40% {
+      transform: translate(-4px, 2px) scale(1.25);
+      opacity: 1;
+    }
+    70% {
+      transform: translate(1px, -2px) scale(0.85);
+      opacity: 0.8;
+    }
+  }
+
+  /* 页面 / 面板切换淡入：只动 opacity */
+  .fade-in {
+    animation: page-fade 150ms ease-out;
+  }
+
+  /* 编号分区头（首页 hero 化）：Anton 编号 + 标题，下沿 3px 渐变短线 */
+  .hero-head {
+    position: relative;
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding-bottom: 7px;
+  }
+  .hero-head::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: 42px;
+    border-radius: 2px;
+    background-image: var(--primary-grad);
+  }
+  .hero-no {
+    font-size: 15px;
+    letter-spacing: 0.06em;
+    color: hsl(var(--primary));
+  }
+
+  /* 描边选中卡：未选 0.5px 暗描边；box-shadow 画描边不占布局，选中不跳尺寸 */
+  .pick-card {
+    border: none;
+    box-shadow: 0 0 0 0.5px hsl(var(--border));
+    transition:
+      box-shadow 150ms ease,
+      color 150ms ease;
+  }
+  .pick-card:not(.selected-ring):hover {
+    box-shadow: 0 0 0 1px hsl(var(--primary) / 0.6);
+  }
+
+  /* 统一选中态（crew 卡发光/描边语言的令牌版）：1.5px 主色描边 + 外 glow + 内侧 4% 紫晕。
+   * 推广到片型/画幅/风格/列表选中；box-shadow 绘制，任何带 border 的表面都不跳布局 */
+  .selected-ring {
+    border-color: transparent;
+    box-shadow:
+      0 0 0 1.5px hsl(var(--primary)),
+      0 0 18px -6px hsl(var(--primary) / 0.45),
+      inset 0 0 12px hsl(var(--primary) / 0.04);
+  }
+
+  /* 风格卡专用的内选中态：卡贴着滚动容器边缘时，外描边会被 overflow 裁成半圈；
+   * 而 inset box-shadow 画在元素背景层，会被铺满整卡的海报 <img> 盖住——
+   * 所以选中光必须画在 ::after 定位覆盖层上（绘制层级在图片之上），贴边裁切也吃不到它 */
+  .selected-ring-inset {
+    border-color: transparent;
+  }
+  .selected-ring-inset::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow:
+      inset 0 0 0 2.5px hsl(var(--primary)),
+      inset 0 0 18px -6px hsl(var(--primary) / 0.45);
+  }
+
+  /* 侧栏导航选中态：渐变描边 + 左缘 2px 光条 */
+  .nav-active {
+    position: relative;
+    border-color: transparent;
+    background:
+      linear-gradient(hsl(var(--accent) / 0.9), hsl(var(--accent) / 0.9)) padding-box,
+      var(--primary-grad) border-box;
+  }
+  .nav-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 20%;
+    bottom: 20%;
+    width: 2px;
+    border-radius: 2px;
+    background-image: var(--primary-grad);
+  }
+
+  /* 监视器放映厅：上下沿 35mm 齿孔细纹（22px 周期，与启动页胶片带同参数）；
+   * 伪元素挂在舞台 div 上，不占 card-glass 的 hover 描边环 */
+  .monitor-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+    background-image:
+      repeating-linear-gradient(
+        90deg,
+        hsl(var(--primary) / 0.3) 0 8px,
+        transparent 8px 22px
+      ),
+      repeating-linear-gradient(
+        90deg,
+        hsl(var(--primary) / 0.3) 0 8px,
+        transparent 8px 22px
+      );
+    background-size:
+      100% 5px,
+      100% 5px;
+    background-position:
+      0 0,
+      0 100%;
+    background-repeat: no-repeat;
+  }
+  .dark .monitor-stage::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    pointer-events: none;
+    background: radial-gradient(
+      130% 100% at 50% 50%,
+      transparent 58%,
+      hsl(var(--background) / 0.55) 100%
+    );
+  }
+  /* 全屏：整块监视器面板进全屏，控制条跟着留在屏内；圆角归零让画面占满 */
+  .monitor-panel:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    border-radius: 0 !important;
+    background: hsl(var(--background));
+  }
+  .monitor-panel:fullscreen .monitor-stage {
+    border-radius: 0 !important;
+    background-color: #000;
+  }
+  /* 时间码微光：令牌色 20% */
+  .timecode {
+    text-shadow: 0 0 8px hsl(var(--primary) / 0.2);
+  }
+
+  /* 编辑器背景跟随画面：当前帧铺满整窗做氛围光。
+   * 糊是在画布内部做掉的（见 AmbientBackdrop.tsx），这里**绝不能挂 filter: blur()**：
+   * 整窗高斯每换一帧都要重新栅格化两百万像素，正是它把刷新率压在 1Hz。
+   * 这里只负责铺满 + 压透明度；scrim 也画进了同一块画布（独立一层会跟着每帧重绘整窗）。
+   * fixed + 负 z-index 沉到内容之下，父级需 isolate 建立独立层叠上下文 */
+  .editor-ambient {
+    position: fixed;
+    inset: 0;
+    z-index: -10;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 420ms ease;
+  }
+  .editor-ambient[data-live='true'] {
+    opacity: 0.55;
+  }
+  .editor-ambient > canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* 出片成功「打板」：两帧 transform 合成（开板→合板），500ms 跑完即停；只碰 transform/opacity */
+  .clapper-burst {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    animation: clap-veil 500ms ease-out forwards;
+  }
+  .clapper-board {
+    position: relative;
+    width: 132px;
+    border: 1px solid hsl(var(--primary) / 0.5);
+    border-radius: 6px;
+    background: hsl(var(--card) / 0.92);
+    box-shadow: 0 0 30px -6px hsl(var(--primary) / 0.45);
+  }
+  .clapper-stick {
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    top: -11px;
+    height: 10px;
+    border-radius: 3px;
+    transform-origin: left bottom;
+    background: repeating-linear-gradient(
+      -45deg,
+      hsl(var(--primary)) 0 10px,
+      hsl(var(--card)) 10px 20px
+    );
+    animation: clap-snap 500ms cubic-bezier(0.3, 0.7, 0.4, 1) forwards;
+  }
+  .clapper-slate {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 10px 8px;
+  }
+
+  /* 封面态：快门（进出封面时扫一次）与相纸细边。只碰 opacity / transform，不挂 filter；
+     整窗高斯每换一帧要重栅格化，转场用它会让监视器立刻掉帧（背景跟随那次的教训）。 */
+  .monitor-shutter {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 38%,
+      rgba(255, 255, 255, 0.55) 50%,
+      transparent 62%
+    );
+    animation: monitor-shutter 340ms ease-out forwards;
+  }
+  .cover-matte {
+    position: absolute;
+    inset: 5px;
+    z-index: 15;
+    pointer-events: none;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 2px;
+    animation: cover-matte-in 260ms ease-out;
+  }
+}
+
+@keyframes page-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 打板：板身两帧姿态（开→合），幕布只走 opacity + 微 scale；forwards 停终帧，组件随即卸载 */
+@keyframes clap-snap {
+  0% {
+    transform: rotate(-24deg);
+  }
+  60% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes clap-veil {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+/* 快门：一条斜光扫过再淡出。进出封面各一次；预览与成片互切不放（同一块画面，闪了反而可疑） */
+@keyframes monitor-shutter {
+  0% {
+    opacity: 0;
+    transform: translateX(-22%);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(22%);
+  }
+}
+@keyframes cover-matte-in {
+  from {
+    opacity: 0;
+    transform: scale(1.012);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-in {
+    animation: none;
+  }
+  .card-glass,
+  .card-glass::after,
+  .btn-grad-primary::after,
+  .btn-grad-secondary::after {
+    transition: none;
+  }
+  .card-glass:hover {
+    transform: none;
+  }
+  button:not(:disabled):active {
+    transform: none;
+  }
+  .pick-card {
+    transition: none;
+  }
+  /* 无动画就没有 animationend 事件来卸载：直接不显示，别留一块永久遮罩 */
+  .clapper-burst {
+    display: none;
+  }
+  .monitor-shutter,
+  .cover-matte {
+    animation: none;
+  }
+}
+
+/* 灵感库入口：系统或页面开关说少动效时，转边 / 扫光 / 呼吸 / 灯泡 / 火星全停；
+ * 渐变底与 1px 金描边是静态的，入口依旧醒目。放在层外，优先级压过组件层里的动画。 */
+html[data-reduce-motion='true'] .inspiration-cta,
+html[data-reduce-motion='true'] .inspiration-cta::before,
+html[data-reduce-motion='true'] .inspiration-cta::after,
+html[data-reduce-motion='true'] .inspiration-cta svg,
+html[data-reduce-motion='true'] .inspiration-cta-spark {
+  animation: none;
+}
+html[data-reduce-motion='true'] .inspiration-cta:hover {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspiration-cta,
+  .inspiration-cta::before,
+  .inspiration-cta::after,
+  .inspiration-cta svg,
+  .inspiration-cta-spark {
+    animation: none;
+  }
+  .inspiration-cta:hover {
+    transform: none;
+  }
+}

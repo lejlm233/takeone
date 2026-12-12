@@ -1,0 +1,40 @@
+node_modules
+dist
+out
+# 打包态验收用的临时解包目录（验证完可整目录删除）
+dist-verify/
+.DS_Store
+.eslintcache
+*.log*
+*.tsbuildinfo
+settings.json
+.workbuddy/
+.playwright-cli/
+.openchamber/
+
+# motion-showreel 技能运行时依赖（打包前用 npm run skill:deps 安装，不入 git）
+resources/motion-showreel/scripts/node_modules/
+
+# ZCode 会话私有(工具配置/工作计划),不入 git
+.zcode/
+
+# 本地凭证与代码签名材料：真值只走环境变量或 CI secrets，示例文件可以入库
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+*.keystore
+*.jks
+
+# 开源快照预演目录（脚本自动重建，内含单根 git 仓库）
+.publish-snapshot/
+
+# 外部 AI 宿主留下的临时探测件（脚本 / 截图 / 词表导出）：
+# 规矩是只写系统临时目录，这里只是兜底，别把仓库根当工作台
+/.tmp*
+/words-*.json
