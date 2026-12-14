@@ -42,6 +42,8 @@ const openedDirs: string[] = []
 let sweepCalls = 0
 /** 退出工程时资源释放回调被调了几次（回主页真的释放了，不是只换了个页面） */
 let closeCalls = 0
+/** 外部起 run 时主进程广播给渲染层的通知（验证「重进工程才刷新」这条已修） */
+let lastRunStarted: { runId: string; dir: string | null } | null = null
 
 const get = (path: string): Promise<Response> => fetch(`${base}${path}`)
 const post = (
@@ -91,7 +93,12 @@ before(async () => {
       closeCalls++
     }
   })
-  registerAgentRoutes(api, agentService, { mcpBridgePath: join(userData, 'mcp', 'index.ts') })
+  registerAgentRoutes(api, agentService, {
+    mcpBridgePath: join(userData, 'mcp', 'index.ts'),
+    onRunStarted: (info) => {
+      lastRunStarted = info
+    }
+  })
   // 假风格库：只要够 isLibrary() 与 listStyles() 的形态，不依赖真库装没装
   const lemoRoot = join(userData, 'fake-lemo')
   mkdirSync(join(lemoRoot, 'core', 'render'), { recursive: true })
@@ -574,6 +581,21 @@ test('集成：POST /agent/run（stub）→ SSE 放到 run_finished → 状态�
   void rr.cancel()
   const firstReplay = new TextDecoder().decode(chunk.value).split('\n\n')[0] ?? ''
   assert.equal((JSON.parse(firstReplay.slice(6)) as { seq: number }).seq, 3)
+})
+
+test('集成：外部 POST /agent/run 会广播 runId 与目录，渲染层不必重进工程才接上', async () => {
+  await waitTerminal()
+  lastRunStarted = null
+  const created = await post('/projects', { name: '外部起跑通知', format: 'explainer' })
+  const dir = (created.body.current as { dir: string }).dir
+  const res = await post('/agent/run', {
+    dir,
+    prompt: '外部发起的一条 run',
+    script: [{ text: '收到。' }]
+  })
+  assert.equal(res.status, 200)
+  assert.deepEqual(lastRunStarted, { runId: res.body.runId, dir })
+  await waitTerminal()
 })
 
 test('集成：delegate 的角色帧穿过 SSE 线——start/带 role 的调用/end 一帧不少', async () => {

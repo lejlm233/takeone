@@ -26,6 +26,11 @@ declare global {
       /** 鹿溪助手投了交接卡：编辑器接这一帧 */
       onAssistantHandoff: (cb: () => void) => () => void
       /**
+       * 外部起的会话（HTTP / MCP / 助手）：把会话镜子切到那个工程并挂事件流。
+       * payload = { runId, dir }；返回退订函数。
+       */
+      onAgentRunStarted: (cb: (info: { runId: string; dir: string | null }) => void) => () => void
+      /**
        * 灵感库落盘了（内外部 AI 与弹窗自己的写都算）：弹窗收到就重读，不必等下一次交互。
        * 返回退订函数。
        */

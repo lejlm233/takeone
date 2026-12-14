@@ -60,18 +60,37 @@ export function transcriptTokens(messages: readonly AgentMessage[]): number {
   return messages.reduce((n, m) => n + messageTokens(m), 0)
 }
 
-function stubText(label: string, tokens: number): string {
-  return `[旧工具结果已压缩：${label}，原约 ${tokens} token；需要时再调用一次工具，会话文件里仍有全文]`
+/** 头尾各留 1000 字符：错误与退出码常在末尾，开头是上下文，中段才是可丢的噪音 */
+const CLIP_HEAD = 1000
+const CLIP_TAIL = 1000
+/** 结构化摘要的硬上限，参照 OpenCode 的 4096 输出预算，摘要自己不能撞墙 */
+const DIGEST_MAX_CHARS = 4096
+
+function clipText(s: string, head = CLIP_HEAD, tail = CLIP_TAIL): string {
+  if (s.length <= head + tail) return s
+  return `${s.slice(0, head)}\n… 中段省略 ${s.length - head - tail} 字符 …\n${s.slice(-tail)}`
 }
 
-/** 压一份 toolResult：保留 toolCallId / toolName / isError 这些结构字段，只换内容 */
+/** 压一份 toolResult：保留结构字段，正文留头尾 + 溢出文件路径 */
 function stubToolResult(m: AgentMessage): AgentMessage {
   const mm = m as AnyMessage
   const label = String(mm.toolName ?? '工具')
   const tokens = contentTokens(mm.content)
+  const raw = Array.isArray(mm.content)
+    ? mm.content.map((b: AnyBlock) => (b.type === 'text' ? String(b.text ?? '') : '')).join('\n')
+    : String(mm.content ?? '')
+  const spill =
+    typeof mm.outputPath === 'string'
+      ? mm.outputPath
+      : (((mm.metadata as AnyBlock | undefined)?.outputPath as string | undefined) ?? '')
+  const text =
+    `[旧工具结果已压缩：${label}，原约 ${tokens} token；` +
+    `只留头尾，需要时重读盘或再调一次工具]\n` +
+    clipText(raw) +
+    (spill ? `\n[全文落点] ${spill}` : '')
   return {
     ...mm,
-    content: [{ type: 'text', text: stubText(label, tokens) }]
+    content: [{ type: 'text', text: text.slice(0, DIGEST_MAX_CHARS) }]
   } as unknown as AgentMessage
 }
 
@@ -141,11 +160,96 @@ function groupMessages(messages: readonly AgentMessage[]): Group[] {
   return groups
 }
 
+/** 连续压缩抖动：3 次压缩挤在 3 回合内，说明上下文补不回来，该停而不是继续烧 */
+export function isCompactionThrashing(compactedTurns: readonly number[], nowTurn: number): boolean {
+  if (compactedTurns.length < 3) return false
+  const recent = compactedTurns.slice(-3)
+  return nowTurn - recent[0] <= 3
+}
+
+function textOfMessage(m: AgentMessage): string {
+  const mm = m as AnyMessage
+  if (typeof mm.content === 'string') return mm.content
+  if (!Array.isArray(mm.content)) return ''
+  return mm.content.map((b: AnyBlock) => (b.type === 'text' ? String(b.text ?? '') : '')).join('\n')
+}
+
+/**
+ * 旧消息的结构化摘要，替代过去那句「省略了 N 组」。
+ * 纯函数、不调模型：把目标 / 已完成 / 下一步 / 相关文件 / 阻塞从旧消息里抽出来，
+ * 让后续回合仍知道在做什么，而不是只剩一个数量。
+ */
+function buildDigest(head: Group[], dropped: Group[], droppedCount: number): string {
+  const firstUser = head.flatMap((g) => g.messages).find((m) => (m as AnyMessage).role === 'user')
+  const objective = firstUser ? textOfMessage(firstUser) : ''
+  const tools = new Map<string, number>()
+  const files = new Set<string>()
+  const blockers: string[] = []
+  const next: string[] = []
+  for (const g of dropped)
+    for (const m of g.messages) {
+      const mm = m as AnyMessage
+      if (Array.isArray(mm.content))
+        for (const b of mm.content as AnyBlock[]) {
+          if (b.type === 'toolCall') {
+            const name = String(b.name ?? '工具')
+            tools.set(name, (tools.get(name) ?? 0) + 1)
+            const args = JSON.stringify(b.arguments ?? {})
+            for (const f of args.match(
+              /(?:@media\/|studio\/|[A-Za-z0-9_-]+\.(?:js|mjs|json|wav|mp4|html))/g
+            ) ?? [])
+              files.add(f)
+          }
+          if (b.type === 'text' && mm.role === 'assistant') {
+            const line = String(b.text ?? '')
+              .split(/\r?\n/)
+              .find((l) => /下一步|接着|先|然后|决定|要拍板|结论/.test(l))
+            if (line) next.push(line.trim().slice(0, 200))
+          }
+        }
+      if (
+        mm.role === 'toolResult' &&
+        (mm.isError || /失败|error|Error|FAILED|拒绝|中断/.test(textOfMessage(m)))
+      )
+        blockers.push(clipText(textOfMessage(m), 150, 150))
+    }
+  const lines = [
+    `更早的对话已压缩：省略了 ${droppedCount} 组旧消息。结论以下面最近几轮为准；需要旧细节就重新调用工具。`,
+    '',
+    '## 目标',
+    objective.slice(0, 500) || '（无）',
+    '',
+    '## 已完成',
+    [...tools].map(([n, c]) => `${n}×${c}`).join('、') || '（无工具调用）',
+    '',
+    '## 下一步',
+    next
+      .slice(-5)
+      .map((l) => `- ${l}`)
+      .join('\n') || '（从最近几轮推断）',
+    '',
+    '## 相关文件',
+    [...files]
+      .slice(0, 20)
+      .map((f) => `- ${f}`)
+      .join('\n') || '（无）',
+    '',
+    '## 阻塞',
+    blockers
+      .slice(-3)
+      .map((b) => `- ${b}`)
+      .join('\n') || '（无）'
+  ]
+  return lines.join('\n').slice(0, DIGEST_MAX_CHARS)
+}
+
 export interface CompactOptions {
   /** 提示词预算（估算 token） */
   maxTokens: number
   /** 尾部原样保留的消息条数 */
   keepRecent: number
+  /** 尾部按 token 再兜一层：条数少但内容长时也要留住近期上下文 */
+  keepRecentTokens?: number
 }
 
 export interface CompactStats {
@@ -174,8 +278,18 @@ export function compactTranscript(
   }
   if (before <= opts.maxTokens) return { messages, stats }
 
-  // 第一轮：旧的工具回执 / 大块工具参数 / 旧图片——尾部 keepRecent 条不动
-  const cutoff = Math.max(0, messages.length - opts.keepRecent)
+  // 第一轮：旧的工具回执 / 大块工具参数 / 旧图片——尾部 keepRecent 条不动。
+  // token 口径再兜一层：条数少但每条超长时，也要把足够的近期上下文原样留下。
+  let cutoff = Math.max(0, messages.length - opts.keepRecent)
+  if (opts.keepRecentTokens && opts.keepRecentTokens > 0) {
+    let acc = 0
+    let i = messages.length - 1
+    for (; i >= 0; i--) {
+      acc += messageTokens(messages[i])
+      if (acc >= opts.keepRecentTokens) break
+    }
+    cutoff = Math.min(cutoff, Math.max(0, i))
+  }
   const stubbed = messages.map((m, i) => {
     if (i >= cutoff) return m
     const role = (m as AnyMessage).role
@@ -227,7 +341,8 @@ export function compactTranscript(
     tailTokens += gTokens
     ti--
   }
-  const dropped = groups.slice(hi, ti).length
+  const droppedGroups = groups.slice(hi, ti)
+  const dropped = droppedGroups.length
   stats.droppedGroups = dropped
   if (dropped === 0) {
     stats.afterTokens = after
@@ -235,12 +350,7 @@ export function compactTranscript(
   }
   const note: AgentMessage = {
     role: 'user',
-    content: [
-      {
-        type: 'text',
-        text: `（更早的对话已压缩：省略了 ${dropped} 组旧消息。结论以下面最近几轮的文本与工具回执为准；需要旧细节就重新调用工具查。）`
-      }
-    ],
+    content: [{ type: 'text', text: buildDigest(head, droppedGroups, dropped) }],
     timestamp: Date.now()
   } as unknown as AgentMessage
   const out = [...head.flatMap((g) => g.messages), note, ...tail.flatMap((g) => g.messages)]

@@ -1,6 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compactTranscript, estimateTokens, transcriptTokens } from '../src/main/agent/compact.ts'
+import {
+  compactTranscript,
+  estimateTokens,
+  isCompactionThrashing,
+  transcriptTokens
+} from '../src/main/agent/compact.ts'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 
 /** 测试只关心结构，字段齐到 pi 能读即可 */
@@ -131,6 +136,77 @@ test('压完仍超预算：丢掉最旧的消息组，但保留 system、第一�
   assert.match(JSON.stringify(r.messages[1]?.content), /原始诉求/)
   assert.match(JSON.stringify(r.messages), /更早的对话已压缩/)
   assert.ok(transcriptTokens(r.messages) <= r.stats.beforeTokens)
+})
+
+test('集成式摘要：保留目标/已完成/下一步/相关文件/阻塞，不再只丢一句占位', () => {
+  const system = { role: 'system', content: '系统提示', timestamp: 0 } as unknown as AgentMessage
+  const msgs: AgentMessage[] = [
+    system,
+    user('原始诉求：做一条 45 秒宣传片，近黑舞台，焦点在角色分工')
+  ]
+  for (let i = 0; i < 3; i++) {
+    msgs.push(
+      assistant(`第 ${i} 步：决定用 dark-keynote；下一步写 timeline.js`, [
+        call(`c${i}`, 'write_studio_file', { file: 'studio/timeline.js', text: '内容' })
+      ])
+    )
+    msgs.push(result(`c${i}`, 'write_studio_file', '写失败：磁盘已满', undefined))
+  }
+  const r = compactTranscript(msgs, { maxTokens: 20, keepRecent: 1 })
+  const flat = JSON.stringify(r.messages)
+  assert.match(flat, /更早的对话已压缩/, '旧提示仍在，既有断言与 UI 口径不破')
+  for (const section of ['目标', '已完成', '下一步', '相关文件', '阻塞'])
+    assert.match(flat, new RegExp(section), `摘要必须含 ${section} 节`)
+  assert.match(flat, /45 秒宣传片/, '原始诉求进了目标节')
+  assert.match(flat, /timeline\.js/, '相关文件留下可重读的路径')
+  assert.match(flat, /磁盘已满/, '阻塞原因不能被丢掉')
+})
+
+test('工具输出压缩保留头尾，不把错误和溢出文件路径一起丢掉', () => {
+  const head = '错误出现在开头：'.repeat(200)
+  const tail = 'FAILED: 最后一行才是根因'.repeat(200)
+  const m = result('c1', 'run_build', head + 'X'.repeat(4000) + tail) as unknown as {
+    content: Array<{ text: string }>
+  }
+  const compacted = compactTranscript(
+    [
+      user('做片'),
+      assistant('跑一次', [call('c0', 'run_build', {})]),
+      m as unknown as AgentMessage,
+      assistant('再跑一次', [call('c1', 'run_build', {})]),
+      result('c1', 'run_build', '短结果')
+    ],
+    { maxTokens: 10, keepRecent: 2 }
+  )
+  const stub = compacted.messages.find((x) => x.role === 'toolResult') as unknown as {
+    content: Array<{ text: string }>
+  }
+  assert.match(stub.content[0]?.text ?? '', /错误出现在开头|失败/)
+  assert.match(stub.content[0]?.text ?? '', /FAILED|末尾/)
+  assert.ok((stub.content[0]?.text.length ?? 0) < 4000, '中段被裁掉，不再整份占窗口')
+})
+
+test('keepRecentTokens：按 token 保留近期上下文，不只按条数', () => {
+  const msgs: AgentMessage[] = [user('做片')]
+  for (let i = 0; i < 12; i++) {
+    msgs.push(assistant(`第 ${i} 步`, [call(`c${i}`, 'read_studio_file', {})]))
+    msgs.push(result(`c${i}`, 'read_studio_file', long))
+  }
+  const countOnly = compactTranscript(msgs, { maxTokens: 40_000, keepRecent: 2 })
+  const byTokens = compactTranscript(msgs, {
+    maxTokens: 40_000,
+    keepRecent: 2,
+    keepRecentTokens: 20_000
+  })
+  const survived = (r: typeof countOnly): number =>
+    JSON.stringify(r.messages).split(long).length - 1
+  assert.ok(survived(byTokens) > survived(countOnly), '按 token 保留应让更多近期工具回执保持原样')
+})
+
+test('压缩抖动熔断：3 次压缩挤在 3 回合内判 true，拉开则 false', () => {
+  assert.equal(isCompactionThrashing([1, 2, 3], 4), true)
+  assert.equal(isCompactionThrashing([1, 2, 3], 8), false)
+  assert.equal(isCompactionThrashing([1, 2], 3), false)
 })
 
 test('估算口径：中文按字、英文按四字符，图片按张', () => {

@@ -70,7 +70,11 @@ import {
   type AgentTurnContext,
   type AgentTurnDecision
 } from './pi.ts'
-import { compactTranscript, type CompactStats } from './compact.ts'
+import {
+  compactTranscript,
+  isCompactionThrashing,
+  type CompactStats
+} from './compact.ts'
 import type { ProjectService } from '../project/store.ts'
 import type { StudioService } from '../skills/project.ts'
 import type { WorkspaceApi } from '../skills/build-routes.ts'
@@ -531,6 +535,8 @@ export class AgentService {
   private deltaTimer: NodeJS.Timeout | null = null
   /** S0 交下来、还没被「同意实施」消费的任务书 */
   private pendingBrief: HandoffBrief | null = null
+  /** 发生压缩的回合号：挤在 3 回合内 3 次就熔断，不让上下文越压越满 */
+  private compactedTurns: number[] = []
   private readonly briefsDir: string
   /** runs/：一次 run 一份收尾账（M18），与 briefs/ 同一套生命周期与清扫规则 */
   private readonly runsDir: string
@@ -638,6 +644,7 @@ export class AgentService {
     const primary = resolveModelRef(cfg)
     // 新 run = 干净的一次会话过程：上一轮谈下来没交接的任务书在这里作废（handoff 会先取走它）
     this.pendingBrief = null
+    this.compactedTurns = []
     const script = input.script?.length ? input.script : undefined
     this.state = {
       runId,
@@ -899,6 +906,14 @@ export class AgentService {
   private decideTurn(turn: AgentTurnContext): AgentTurnDecision | undefined {
     const st = this.state
     if (!st || st.status !== 'running') return undefined
+    if (isCompactionThrashing(this.compactedTurns, st.turns)) {
+      st.error =
+        '上下文反复填满：连续 3 次压缩仍未收敛，继续只会烧 token。' +
+        '请新开会话从落盘源码接着做，或换窗口更大的模型。'
+      this.push({ type: 'error', runId: st.runId, message: st.error })
+      this.finish('failed')
+      return { action: 'end' }
+    }
     if (turn.message?.stopReason === 'length') {
       const cap = maxTruncationResumes()
       if (st.resumes < cap) {
@@ -911,7 +926,9 @@ export class AgentService {
         })
         return { action: 'continue' }
       }
-      st.error = `输出连续 ${cap} 次撞上 max_tokens=${maxOutputTokens()}：这一段没接上（不是做完了）`
+      st.error =
+        `输出连续 ${cap} 次撞上 max_tokens=${maxOutputTokens()}：这一段没接上（不是做完了）。` +
+        '推理型端点可能把预算全花在 thinking：把思考档关到 off、换非推理模型，或新开会话从落盘源码接着做。'
       this.finish('failed')
       return { action: 'end' }
     }
@@ -1143,10 +1160,22 @@ export class AgentService {
     role?: string,
     entry?: AgentModel
   ): (messages: AgentMessage[]) => Promise<AgentMessage[]> {
-    const budget = resolveCompactBudget(this.deps.getAgent(), entry, contextBudget())
+    const budget = resolveCompactBudget(
+      this.deps.getAgent(),
+      entry,
+      contextBudget(),
+      maxOutputTokens()
+    )
     return async (messages) => {
-      const { messages: next, stats } = compactTranscript(messages, budget)
-      if (next !== messages) this.noteCompaction(role, stats, budget)
+      const { messages: next, stats } = compactTranscript(messages, {
+        ...budget,
+        keepRecentTokens: 15_000
+      })
+      if (next !== messages) {
+        this.noteCompaction(role, stats, budget)
+        this.compactedTurns.push(this.state?.turns ?? 0)
+        this.compactedTurns = this.compactedTurns.slice(-6)
+      }
       return next
     }
   }
@@ -1255,7 +1284,9 @@ export class AgentService {
               })
               return { action: 'continue' as const }
             }
-            sink.error = `输出连续 ${cap} 次撞上 max_tokens=${maxOutputTokens()}`
+            sink.error =
+              `输出连续 ${cap} 次撞上 max_tokens=${maxOutputTokens()}：` +
+              '可关思考档、换非推理模型或新开会话从落盘源码接着做'
             return { action: 'end' as const }
           }
           resumes = 0

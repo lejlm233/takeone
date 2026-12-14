@@ -247,12 +247,17 @@ export async function createRunTarget(
     baseUrl,
     input: vision ? ['text', 'image'] : ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    // 只有「关」一档的模型不算推理模型：reasoning=false 免得 pi 白塞思考字段
-    reasoning: levels.some((lv) => lv !== 'off'),
+    // thinking=off 必须真关：旧版把本地代理的 off 映射成 low，推理型模型照样把
+    // max_tokens 全花在 reasoning 上，正文与工具调用一起被截断作废（真机两次）。
+    reasoning: thinkingLevel !== 'off' && levels.some((lv) => lv !== 'off'),
     // 各厂商档名/字段不同：不支持的档写 null，不同名的档在这里翻译（见 model-catalog.ts）
-    thinkingLevelMap: thinkingMapOf(preset, levels, openCodeCompatible ? 'low' : 'off'),
-    // 本地 OpenCode 兼容代理用 reasoning:{effort}；官方端点维持 pi 的自动识别
-    ...(openCodeCompatible
+    thinkingLevelMap: thinkingMapOf(
+      preset,
+      levels,
+      thinkingLevel !== 'off' && openCodeCompatible ? 'low' : 'off'
+    ),
+    // 本地 OpenCode 兼容代理用 reasoning:{effort}；关档时不带任何思考字段
+    ...(thinkingLevel !== 'off' && openCodeCompatible
       ? { compat: { thinkingFormat: 'openrouter' as const, supportsReasoningEffort: true } }
       : {}),
     // 窗口按模型条目 → 目录识别 → 128k；压缩阈值也读这个数（main/agent/service.ts）

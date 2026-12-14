@@ -154,6 +154,20 @@ function App(): React.JSX.Element {
     })
   }, [setupDone])
 
+  /**
+   * 外部（HTTP / MCP / 助手直接调主进程）起的 run：把会话镜子切到那个工程并挂上事件流。
+   * 以前只有助手交接有广播，普通 /agent/run 的帧只落盘，用户要重进工程才看得见。
+   */
+  useEffect(() => {
+    if (!setupDone) return
+    return window.api?.onAgentRunStarted((info) => {
+      if (!info.dir || info.dir !== currentDir) return
+      agentFeed.setBinding(info.dir)
+      agentFeed.setOpen(true)
+      void agentFeed.refreshStatus()
+    })
+  }, [setupDone, currentDir])
+
   /** 把当前页面报给主进程：助手靠 get_ui_context 回答「你现在在哪」 */
   useEffect(() => {
     if (!setupDone) return

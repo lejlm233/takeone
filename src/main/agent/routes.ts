@@ -40,7 +40,11 @@ const sendFrame = (res: ServerResponse, f: AgentFrame): void => {
 export function registerAgentRoutes(
   api: LoopbackApi,
   service: AgentService,
-  opts: { mcpBridgePath: string }
+  opts: {
+    mcpBridgePath: string
+    /** 外部起的 run（HTTP / MCP / 助手）也要让渲染层把会话镜子切过去并接上事件流 */
+    onRunStarted?: (info: { runId: string; dir: string | null }) => void
+  }
 ): void {
   api.register('POST', '/agent/run', async (req: IncomingMessage, res: ServerResponse) => {
     try {
@@ -54,6 +58,7 @@ export function registerAgentRoutes(
         inspirationId: undefined,
         sessionKey: sessionKeyOf(dir ? { kind: 'project', dir } : { kind: 'home' })
       })
+      opts.onRunStarted?.({ runId, dir })
       writeJson(res, 200, { runId, status: service.status() })
     } catch (e) {
       fail(res, e)

@@ -1,6 +1,6 @@
 {
   "name": "takeone",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "启镜 TakeOne —— AI 影视工作室（Electron + pi agent + 技能出片链）",
   "main": "./out/main/index.js",
   "homepage": "https://takeoneai.cn",

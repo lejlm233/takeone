@@ -13,7 +13,8 @@ const api = {
   /** 目录选择对话框（窗口能力，非业务契约——业务全走 HTTP） */
   selectDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-directory'),
   /** 在系统文件管理器里打开输出目录（Windows 资源管理器 / macOS Finder） */
-  openFolder: (path: string): Promise<string | null> => ipcRenderer.invoke('shell:open-folder', path),
+  openFolder: (path: string): Promise<string | null> =>
+    ipcRenderer.invoke('shell:open-folder', path),
   /** 拖拽取文件绝对路径（Electron 32 起 File.path 已废，必须走 webUtils） */
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   /** 自绘标题栏的窗口控制；onMaximizeState 返回退订函数 */
@@ -44,6 +45,18 @@ const api = {
     const listener = (): void => cb()
     ipcRenderer.on('assistant:handoff', listener)
     return () => ipcRenderer.removeListener('assistant:handoff', listener)
+  },
+  /**
+   * 主会话在外部（HTTP / MCP / 助手）起了新 run：渲染层把镜子切到那个工程并接上事件流。
+   * 没有这条广播时帧只落盘，用户要重新进工程才看得见。
+   */
+  onAgentRunStarted: (cb: (info: { runId: string; dir: string | null }) => void): (() => void) => {
+    const listener = (
+      _e: Electron.IpcRendererEvent,
+      info: { runId: string; dir: string | null }
+    ): void => cb(info)
+    ipcRenderer.on('agent:run-started', listener)
+    return () => ipcRenderer.removeListener('agent:run-started', listener)
   },
   /**
    * 灵感库落盘广播。外接 AI 走 MCP 写盘时弹窗没有任何轮询可依，

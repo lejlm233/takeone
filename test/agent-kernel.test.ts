@@ -1354,6 +1354,11 @@ test('续写次数用完仍是截断：如实 failed 并带 error，绝不冒充
     assert.equal(of(h.frames, 'turn_truncated').length, 1, '只续一次（表里 max_resumes=1）')
     assert.equal(h.svc.status().state, 'failed', '截断到顶按失败收尾，不是预算挂起')
     assert.match(h.svc.status().error ?? '', /输出连续.*撞上 max_tokens/, '失败要点名原因')
+    assert.match(
+      h.svc.status().error ?? '',
+      /思考档|推理|新开会话/,
+      '撞到顶要点名下一步：关思考档 / 换非推理模型 / 新开会话'
+    )
     assert.match(first(h.frames, 'run_finished')?.summary ?? '', /max_tokens/)
   } finally {
     loadAgentRules(repoRoot, null)

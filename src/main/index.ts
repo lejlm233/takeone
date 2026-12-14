@@ -346,9 +346,16 @@ app.whenReady().then(async () => {
     // 热力图「导入素材 +1」：文件落进工程台账即算（record.error 只代表探测失败）
     onMediaImported: () => usageService.increment()
   })
+  /** 广播给所有窗口：外部起的 run 要让渲染层把会话镜子切过去并接上事件流 */
+  const notify = (channel: string, payload?: unknown): void => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(channel, payload)
+    }
+  }
   registerAgentRoutes(backend, agentService, {
     // MCP 桥脚本随应用走：设置页「MCP」页把它拼进宿主配置原文（桥自己找端口文件）
-    mcpBridgePath: join(app.getAppPath(), 'mcp', 'index.ts')
+    mcpBridgePath: join(app.getAppPath(), 'mcp', 'index.ts'),
+    onRunStarted: (info) => notify('agent:run-started', info)
   })
   // 灵感库弹窗的专属会话：另起一个 AgentService 实例，主会话与它能真正同时跑。
   // 不复用上面的实例是因为它是单 run 状态机；拆成 per-session Map 会动到已稳定的出片与审批链路。
@@ -370,11 +377,6 @@ app.whenReady().then(async () => {
   // UI 上下文槽由渲染层上报，GET/POST /ui/context 与助手工具读同一份。
   const uiContext = new UiContextStore()
   registerUiRoutes(backend, uiContext)
-  const notify = (channel: string, payload?: unknown): void => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send(channel, payload)
-    }
-  }
   const appControl = {
     navigate: (target: 'home' | 'editor' | 'settings' | 'inspiration'): void => {
       if (target === 'editor') {

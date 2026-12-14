@@ -9,7 +9,7 @@ import { createServer } from 'node:http'
 import { createRunTarget } from '../src/main/agent/pi.ts'
 import type { AgentSettings } from '../src/shared/settings-schema.ts'
 
-function cfg(baseUrl: string): AgentSettings {
+function cfg(baseUrl: string, thinking: 'off' | 'low' = 'off'): AgentSettings {
   return {
     provider: 'openai' as const,
     models: [
@@ -19,14 +19,18 @@ function cfg(baseUrl: string): AgentSettings {
         model: 'trae-cn/deepseek-v4.1-flash',
         baseUrl,
         apiKey: 'x',
-        thinking: 'off' as const
+        thinking,
+        thinkingLevels: ['off', 'low', 'medium', 'high']
       }
     ],
     defaultModelId: 'm1'
   }
 }
 
-async function capture(baseUrl: string): Promise<Record<string, unknown>> {
+async function capture(
+  baseUrl: string,
+  thinking: 'off' | 'low' = 'off'
+): Promise<Record<string, unknown>> {
   const bodies: string[] = []
   const server = createServer((req, res) => {
     let body = ''
@@ -44,7 +48,7 @@ async function capture(baseUrl: string): Promise<Record<string, unknown>> {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   try {
     const port = (server.address() as { port: number }).port
-    const target = await createRunTarget(cfg(baseUrl.replace('__PORT__', String(port))))
+    const target = await createRunTarget(cfg(baseUrl.replace('__PORT__', String(port)), thinking))
     const stream = target.streamFn(target.model, {
       messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
       systemPrompt: '',
@@ -57,8 +61,18 @@ async function capture(baseUrl: string): Promise<Record<string, unknown>> {
   }
 }
 
-test('本机代理：推理控制走 reasoning:{effort:low}，不是 reasoning_effort', async () => {
+test('本机代理 + thinking=off：真关推理，不发 reasoning 字段', async () => {
   const body = await capture('http://127.0.0.1:__PORT__/v1')
-  assert.deepEqual(body.reasoning, { effort: 'low' })
+  assert.equal(
+    body.reasoning,
+    undefined,
+    'off 不能映射成 low，否则推理型模型会把输出预算全烧在思考上'
+  )
   assert.equal(body.reasoning_effort, undefined, '这个字段代理不认，发了等于没发')
+})
+
+test('本机代理 + thinking=low：仍走 OpenCode 方言 reasoning:{effort:low}', async () => {
+  const body = await capture('http://127.0.0.1:__PORT__/v1', 'low')
+  assert.deepEqual(body.reasoning, { effort: 'low' })
+  assert.equal(body.reasoning_effort, undefined)
 })

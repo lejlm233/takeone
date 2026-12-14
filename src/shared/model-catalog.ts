@@ -308,7 +308,9 @@ export interface CompactBudget {
 export function resolveCompactBudget(
   cfg: Pick<AgentSettings, 'compact'>,
   entry: AgentModel | undefined,
-  fallback: { maxTokens: number; keepRecent: number }
+  fallback: { maxTokens: number; keepRecent: number },
+  /** 本次请求的单次输出预算：触发阈值要给它留位，否则大输出模型永远压不到 */
+  outputTokens = 0
 ): CompactBudget {
   const c = cfg.compact ?? {}
   const keepRecent = c.keepRecent ?? fallback.keepRecent
@@ -319,5 +321,16 @@ export function resolveCompactBudget(
     const window = contextWindowOf(entry)
     return { maxTokens: Math.max(2000, Math.floor(window * c.ratio)), keepRecent, source: 'ratio' }
   }
-  return { maxTokens: fallback.maxTokens, keepRecent, source: 'rule' }
+  // 规则表缺省只兜「模型条目没给窗口」的旧配置；给了窗口就必须按窗口折算。
+  // 真机事故：缺省 20 万 > 131k 窗口，压缩从未触发，上下文一路涨到把输出烧穿。
+  const window = entry?.contextWindow && entry.contextWindow >= 1000 ? entry.contextWindow : 0
+  if (!window) return { maxTokens: fallback.maxTokens, keepRecent, source: 'rule' }
+  // 参照 OpenCode：留 max(单次输出, 窗口 15%/至少 16k) 的余量再触发
+  const reserve = Math.max(Math.floor(window * 0.15), 16_000)
+  const headroom = Math.max(outputTokens || 0, reserve)
+  return {
+    maxTokens: Math.max(2000, window - headroom),
+    keepRecent,
+    source: 'rule'
+  }
 }
